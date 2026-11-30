@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.build/
+.build.prompt.txt
+dist/
+build/
+.venv/
+venv/
+*.db
+*.sqlite
+*.sqlite3
+.coverage
+htmlcov/

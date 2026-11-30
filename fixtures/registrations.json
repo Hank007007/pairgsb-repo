@@ -1,0 +1,36 @@
+[
+  {
+    "name": "acme-laptop",
+    "tenant": "tenant-acme",
+    "request": {
+      "rp_id": "acme.example",
+      "origin": "https://acme.example",
+      "credential_id": "YWNtZS1sYXB0b3AtY3JlZA",
+      "user_handle": "dXNlci1hY21lLTAx",
+      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEc2lnbmF0dXJlLXNhbXBsZS1hY21l",
+      "sign_count": 0,
+      "discoverable": true,
+      "backup_eligible": true,
+      "backup_state": true,
+      "up": true,
+      "uv": true
+    }
+  },
+  {
+    "name": "lab-console",
+    "tenant": "tenant-lab",
+    "request": {
+      "rp_id": "lab.example",
+      "origin": "https://login.lab.example:8443",
+      "credential_id": "bGFiLWNvbnNvbGUtY3JlZA",
+      "user_handle": "dXNlci1sYWItMDc",
+      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEc2lnbmF0dXJlLXNhbXBsZS1sYWI",
+      "sign_count": 12,
+      "discoverable": true,
+      "backup_eligible": false,
+      "backup_state": false,
+      "up": true,
+      "uv": false
+    }
+  }
+]

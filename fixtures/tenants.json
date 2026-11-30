@@ -1,0 +1,12 @@
+{
+  "tenant-acme": {
+    "name": "acme",
+    "rp_id": "acme.example",
+    "require_uv": true
+  },
+  "tenant-lab": {
+    "name": "lab",
+    "rp_id": "lab.example",
+    "require_uv": false
+  }
+}

@@ -1,0 +1,26 @@
+[
+  {
+    "name": "acme-laptop-first",
+    "tenant": "tenant-acme",
+    "request": {
+      "rp_id": "acme.example",
+      "origin": "https://acme.example",
+      "credential_id": "YWNtZS1sYXB0b3AtY3JlZA",
+      "counter": 1,
+      "up": true,
+      "uv": true
+    }
+  },
+  {
+    "name": "lab-console-next",
+    "tenant": "tenant-lab",
+    "request": {
+      "rp_id": "lab.example",
+      "origin": "https://login.lab.example:8443",
+      "credential_id": "bGFiLWNvbnNvbGUtY3JlZA",
+      "counter": 13,
+      "up": true,
+      "uv": false
+    }
+  }
+]

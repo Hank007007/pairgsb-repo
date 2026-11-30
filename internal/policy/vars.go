@@ -34,12 +34,21 @@ func ExpandVars(s string, ctx Context) string {
 	return b.String()
 }
 
-// ExpandStatement returns a copy of st with variables expanded in the policy
-// values of its Condition block.
+// ExpandStatement returns a copy of st with variables expanded in actions,
+// resources, and condition policy values. NotAction and NotResource are left
+// untouched.
 func ExpandStatement(st Statement, ctx Context) Statement {
 	out := st
-	out.Actions = append([]string(nil), st.Actions...)
-	out.Resources = append([]string(nil), st.Resources...)
+	out.Actions = make([]string, len(st.Actions))
+	for i, action := range st.Actions {
+		out.Actions[i] = ExpandVars(action, ctx)
+	}
+	out.Resources = make([]string, len(st.Resources))
+	for i, resource := range st.Resources {
+		out.Resources[i] = ExpandVars(resource, ctx)
+	}
+	out.NotActions = append([]string(nil), st.NotActions...)
+	out.NotResources = append([]string(nil), st.NotResources...)
 	if st.Condition == nil {
 		return out
 	}

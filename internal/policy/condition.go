@@ -1,15 +1,80 @@
 package policy
 
 import (
+	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
+
+	"iamweave/internal/arn"
 )
 
 const (
 	qualifierAny = "ForAnyValue:"
 	qualifierAll = "ForAllValues:"
 )
+
+var knownConditionOperators = map[string]struct{}{
+	"StringEquals":             {},
+	"StringNotEquals":          {},
+	"StringLike":               {},
+	"StringNotLike":            {},
+	"ArnLike":                  {},
+	"ArnNotLike":               {},
+	"IpAddress":                {},
+	"NotIpAddress":             {},
+	"NumericEquals":            {},
+	"NumericNotEquals":         {},
+	"NumericLessThan":          {},
+	"NumericLessThanEquals":    {},
+	"NumericGreaterThan":       {},
+	"NumericGreaterThanEquals": {},
+	"Bool":                     {},
+	"DateLessThan":             {},
+	"DateLessThanEquals":       {},
+	"DateGreaterThan":          {},
+	"DateGreaterThanEquals":    {},
+	"Null":                     {},
+}
+
+type parsedOperator struct {
+	qualifier string
+	base      string
+	ifExists  bool
+}
+
+func parseOperator(operator string) (parsedOperator, bool) {
+	op := operator
+	result := parsedOperator{}
+
+	switch {
+	case strings.HasPrefix(op, qualifierAny):
+		result.qualifier = qualifierAny
+		op = strings.TrimPrefix(op, qualifierAny)
+	case strings.HasPrefix(op, qualifierAll):
+		result.qualifier = qualifierAll
+		op = strings.TrimPrefix(op, qualifierAll)
+	}
+
+	if strings.HasSuffix(op, "IfExists") {
+		result.ifExists = true
+		op = strings.TrimSuffix(op, "IfExists")
+	}
+
+	if _, ok := knownConditionOperators[op]; !ok {
+		return parsedOperator{}, false
+	}
+	result.base = op
+	return result, true
+}
+
+func validateConditionOperator(operator string) error {
+	if _, ok := parseOperator(operator); !ok {
+		return fmt.Errorf("unknown condition operator %q", operator)
+	}
+	return nil
+}
 
 // EvalCondition reports whether every operator block in cond is satisfied by
 // ctx. An empty condition is satisfied.
@@ -25,106 +90,88 @@ func EvalCondition(cond ConditionBlock, ctx Context) bool {
 }
 
 func evalOperator(operator, key string, policyValues []string, ctx Context) bool {
-	op := operator
-	if strings.HasPrefix(op, qualifierAny) {
-		op = strings.TrimPrefix(op, qualifierAny)
-	} else if strings.HasPrefix(op, qualifierAll) {
-		op = strings.TrimPrefix(op, qualifierAll)
-	}
-
-	if op == "Null" {
-		return evalNull(key, policyValues, ctx)
+	parsed, ok := parseOperator(operator)
+	if !ok {
+		return false
 	}
 
 	requestValues, present := ctx.Values(key)
-	if !present || len(requestValues) == 0 {
+	if parsed.ifExists && !present && parsed.base != "Null" {
+		return true
+	}
+	if parsed.base == "Null" {
+		return evalNull(key, policyValues, ctx)
+	}
+	if !present {
 		return false
 	}
 
-	// Every qualifier requires all request values to satisfy the operator.
-	for _, rv := range requestValues {
-		if !compareAny(op, rv, policyValues) {
+	switch parsed.qualifier {
+	case qualifierAny:
+		for _, rv := range requestValues {
+			if compareOne(parsed.base, rv, policyValues) {
+				return true
+			}
+		}
+		return false
+	case qualifierAll:
+		if len(requestValues) == 0 {
 			return false
 		}
+		for _, rv := range requestValues {
+			if !compareOne(parsed.base, rv, policyValues) {
+				return false
+			}
+		}
+		return true
+	default:
+		for _, rv := range requestValues {
+			if compareOne(parsed.base, rv, policyValues) {
+				return true
+			}
+		}
+		return false
 	}
-	return true
 }
 
 // evalNull reports whether the requested presence state matches the policy
-// value.
+// value. "true" means the key must be absent; "false" means it must exist.
 func evalNull(key string, policyValues []string, ctx Context) bool {
 	_, present := ctx.Values(key)
-	wantPresent := true
-	if len(policyValues) > 0 {
-		wantPresent = strings.EqualFold(policyValues[0], "true")
+	for _, pv := range policyValues {
+		wantPresent := !strings.EqualFold(pv, "true")
+		if present == wantPresent {
+			return true
+		}
 	}
-	return present == wantPresent
+	return false
 }
 
-// compareAny reports whether rv satisfies op against at least one policy
-// value.
-func compareAny(op, rv string, policyValues []string) bool {
+// compareOne reports whether a single request value satisfies op against the
+// policy values. Negated operators require every policy value to be the
+// opposite of the request value.
+func compareOne(op, rv string, policyValues []string) bool {
 	switch op {
 	case "StringEquals":
-		for _, pv := range policyValues {
-			if rv == pv {
-				return true
-			}
-		}
-		return false
+		return anyString(policyValues, func(pv string) bool { return rv == pv })
 	case "StringNotEquals":
-		for _, pv := range policyValues {
-			if rv != pv {
-				return true
-			}
-		}
-		return false
+		return allStrings(policyValues, func(pv string) bool { return rv != pv })
 	case "StringLike":
-		for _, pv := range policyValues {
-			if globMatch(pv, rv) {
-				return true
-			}
-		}
-		return false
+		return anyString(policyValues, func(pv string) bool { return globMatch(pv, rv) })
 	case "StringNotLike":
-		for _, pv := range policyValues {
-			if !globMatch(pv, rv) {
-				return true
-			}
-		}
-		return false
+		return allStrings(policyValues, func(pv string) bool { return !globMatch(pv, rv) })
 	case "ArnLike":
-		for _, pv := range policyValues {
-			if globMatch(pv, rv) {
-				return true
-			}
-		}
-		return false
+		return anyString(policyValues, func(pv string) bool { return arnLike(pv, rv) })
 	case "ArnNotLike":
-		for _, pv := range policyValues {
-			if !globMatch(pv, rv) {
-				return true
-			}
-		}
-		return false
+		return allStrings(policyValues, func(pv string) bool { return !arnLike(pv, rv) })
 	case "IpAddress":
-		for _, pv := range policyValues {
-			if ipMatch(pv, rv) {
-				return true
-			}
-		}
-		return false
+		return anyString(policyValues, func(pv string) bool { return ipMatch(pv, rv) })
 	case "NotIpAddress":
-		for _, pv := range policyValues {
-			if !ipMatch(pv, rv) {
-				return true
-			}
-		}
-		return false
+		return allStrings(policyValues, func(pv string) bool { return !ipMatch(pv, rv) })
 	case "NumericEquals":
 		return numericCompare(rv, policyValues, func(a, b float64) bool { return a == b })
 	case "NumericNotEquals":
-		return numericCompare(rv, policyValues, func(a, b float64) bool { return a != b })
+		return numericNotEquals(rv, policyValues)
 	case "NumericLessThan":
 		return numericCompare(rv, policyValues, func(a, b float64) bool { return a < b })
 	case "NumericLessThanEquals":
@@ -134,12 +181,7 @@ func compareAny(op, rv string, policyValues []string) bool {
 	case "NumericGreaterThanEquals":
 		return numericCompare(rv, policyValues, func(a, b float64) bool { return a >= b })
 	case "Bool":
-		for _, pv := range policyValues {
-			if strings.EqualFold(pv, rv) {
-				return true
-			}
-		}
-		return false
+		return anyString(policyValues, func(pv string) bool { return strings.EqualFold(pv, rv) })
 	case "DateLessThan":
 		return dateCompare(rv, policyValues, func(a, b time.Time) bool { return a.Before(b) })
 	case "DateLessThanEquals":
@@ -150,6 +192,27 @@ func compareAny(op, rv string, policyValues []string) bool {
 		return dateCompare(rv, policyValues, func(a, b time.Time) bool { return !a.Before(b) })
 	}
 	return false
+}
+
+func anyString(values []string, match func(string) bool) bool {
+	for _, v := range values {
+		if match(v) {
+			return true
+		}
+	}
+	return false
+}
+
+func allStrings(values []string, match func(string) bool) bool {
+	if len(values) == 0 {
+		return false
+	}
+	for _, v := range values {
+		if !match(v) {
+			return false
+		}
+	}
+	return true
 }
 
 func numericCompare(rv string, policyValues []string, cmp func(a, b float64) bool) bool {
@@ -167,6 +230,25 @@ func numericCompare(rv string, policyValues []string, cmp func(a, b float64) boo
 		}
 	}
 	return false
+}
+
+func numericNotEquals(rv string, policyValues []string) bool {
+	a, err := strconv.ParseFloat(rv, 64)
+	if err != nil {
+		return false
+	}
+	found := false
+	for _, pv := range policyValues {
+		b, err := strconv.ParseFloat(pv, 64)
+		if err != nil {
+			continue
+		}
+		found = true
+		if a == b {
+			return false
+		}
+	}
+	return found
 }
 
 func dateCompare(rv string, policyValues []string, cmp func(a, b time.Time) bool) bool {
@@ -187,9 +269,35 @@ func dateCompare(rv string, policyValues []string, cmp func(a, b time.Time) bool
 }
 
 func ipMatch(pattern, value string) bool {
-	p := strings.TrimSpace(pattern)
-	if i := strings.IndexByte(p, '/'); i >= 0 {
-		p = p[:i]
+	ip := net.ParseIP(strings.TrimSpace(value))
+	if ip == nil {
+		return false
 	}
-	return strings.HasPrefix(value, p)
+
+	p := strings.TrimSpace(pattern)
+	if strings.Contains(p, "/") {
+		_, network, err := net.ParseCIDR(p)
+		if err != nil {
+			return false
+		}
+		return network.Contains(ip)
+	}
+
+	policyIP := net.ParseIP(p)
+	if policyIP == nil {
+		return false
+	}
+	return policyIP.Equal(ip)
+}
+
+func arnLike(pattern, value string) bool {
+	pa, err := arn.Parse(pattern)
+	if err != nil {
+		return false
+	}
+	va, err := arn.Parse(value)
+	if err != nil {
+		return false
+	}
+	return arnSegmentsMatch(pa, va)
 }

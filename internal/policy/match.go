@@ -1,27 +1,19 @@
 package policy
 
-import "strings"
+import (
+	"strings"
+
+	"iamweave/internal/arn"
+)
 
 // MatchAction reports whether want (a concrete action name) is covered by
-// action pattern.
+// action pattern. Action names are compared case-insensitively.
 func MatchAction(pattern, want string) bool {
-	p := NormalizeAction(pattern)
-	if !strings.ContainsAny(p, "*?") {
-		return strings.EqualFold(p, want)
-	}
-	if strings.HasPrefix(p, "*") && strings.HasSuffix(p, "*") && len(p) >= 2 {
-		return strings.Contains(want, strings.Trim(p, "*"))
-	}
-	if strings.HasSuffix(p, "*") {
-		return strings.HasPrefix(want, strings.TrimSuffix(p, "*"))
-	}
-	if strings.HasPrefix(p, "*") {
-		return strings.HasSuffix(want, strings.TrimPrefix(p, "*"))
-	}
-	return p == want
+	return globMatch(NormalizeAction(pattern), NormalizeAction(want))
 }
 
 // MatchResource reports whether resource is matched by the resource pattern.
+// Resource ARNs are compared case-sensitively.
 func MatchResource(pattern, resource string) bool {
 	p := strings.TrimSpace(pattern)
 	r := strings.TrimSpace(resource)
@@ -29,34 +21,53 @@ func MatchResource(pattern, resource string) bool {
 		return true
 	}
 
-	pp := strings.SplitN(p, "/", 2)
-	rp := strings.SplitN(r, "/", 2)
-	if len(pp) != len(rp) {
-		return false
+	pa, perr := arn.Parse(p)
+	ra, rerr := arn.Parse(r)
+	if perr == nil && rerr == nil {
+		return arnSegmentsMatch(pa, ra)
 	}
-	if !globMatch(pp[0], rp[0]) {
-		return false
-	}
-	if len(pp) == 2 {
-		return globMatch(pp[1], rp[1])
-	}
-	return true
+
+	// A pattern that is not a valid ARN falls back to a whole-string match.
+	return globMatch(p, r)
 }
 
-// globMatch matches s against pattern. A '*' stands for a run of characters
-// and a '?' for one character.
+// arnSegmentsMatch compares the five ARN fields. Empty fields only match
+// empty fields; wildcards follow the normal glob rules within one field.
+func arnSegmentsMatch(pattern, value arn.ARN) bool {
+	return globMatch(pattern.Partition, value.Partition) &&
+		globMatch(pattern.Service, value.Service) &&
+		globMatch(pattern.Region, value.Region) &&
+		globMatch(pattern.Account, value.Account) &&
+		globMatch(pattern.Resource, value.Resource)
+}
+
+// globMatch matches s against pattern. A '*' stands for zero or more
+// characters, a '?' for exactly one character, and '**' is equivalent to '*'.
 func globMatch(pattern, s string) bool {
-	if !strings.Contains(pattern, "*") && !strings.Contains(pattern, "?") {
-		return pattern == s
+	pidx, sidx := 0, 0
+	star := -1
+	starMatch := 0
+
+	for sidx < len(s) {
+		switch {
+		case pidx < len(pattern) && (pattern[pidx] == '?' || pattern[pidx] == s[sidx]):
+			pidx++
+			sidx++
+		case pidx < len(pattern) && pattern[pidx] == '*':
+			star = pidx
+			pidx++
+			starMatch = sidx
+		case star >= 0:
+			pidx = star + 1
+			starMatch++
+			sidx = starMatch
+		default:
+			return false
+		}
 	}
-	if strings.HasPrefix(pattern, "*") && strings.HasSuffix(pattern, "*") && len(pattern) >= 2 {
-		return strings.Contains(s, strings.Trim(pattern, "*"))
+
+	for pidx < len(pattern) && pattern[pidx] == '*' {
+		pidx++
 	}
-	if strings.HasSuffix(pattern, "*") {
-		return strings.HasPrefix(s, strings.TrimSuffix(pattern, "*"))
-	}
-	if strings.HasPrefix(pattern, "*") {
-		return strings.HasSuffix(s, strings.TrimPrefix(pattern, "*"))
-	}
-	return pattern == s
+	return pidx == len(pattern)
 }

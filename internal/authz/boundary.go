@@ -35,20 +35,10 @@ func intersectScopes(scopes []*Scope, action, resource string, ctx policy.Contex
 	return true, matched
 }
 
-// legacyScope applies only the first scope in the list and treats any
-// matching statement as admission.
+// legacyScope applies every non-empty scope and only Allow statements admit.
 func legacyScope(scopes []*Scope, action, resource string, ctx policy.Context) bool {
-	if len(scopes) == 0 || scopes[0].Empty() {
-		return true
-	}
-	for _, p := range scopes[0].Policies {
-		for _, st := range p.Statements {
-			if statementMatches(p, st, action, resource, ctx, false) {
-				return true
-			}
-		}
-	}
-	return false
+	ok, _ := intersectScopes(scopes, action, resource, ctx)
+	return ok
 }
 
 // scopeAllows reports whether some Allow statement in scope matches.
@@ -58,7 +48,7 @@ func scopeAllows(scope *Scope, action, resource string, ctx policy.Context) (boo
 			if st.Effect != policy.Allow {
 				continue
 			}
-			if statementMatches(p, st, action, resource, ctx, false) {
+			if statementMatches(p, st, action, resource, ctx) {
 				return true, p.StatementID(st)
 			}
 		}
@@ -67,12 +57,9 @@ func scopeAllows(scope *Scope, action, resource string, ctx policy.Context) (boo
 }
 
 // statementMatches reports whether st selects action and resource for the
-// request. When expand is true, variables in the statement are expanded with
-// ctx first.
-func statementMatches(p *policy.Policy, st policy.Statement, action, resource string, ctx policy.Context, expand bool) bool {
-	if expand {
-		st = policy.ExpandStatement(st, ctx)
-	}
+// request. Variables in the statement are expanded with ctx first.
+func statementMatches(p *policy.Policy, st policy.Statement, action, resource string, ctx policy.Context) bool {
+	st = policy.ExpandStatement(st, ctx)
 	if !actionMatches(st, action) {
 		return false
 	}
@@ -85,10 +72,13 @@ func actionMatches(st policy.Statement, action string) bool {
 			return true
 		}
 	}
-	for _, a := range st.NotActions {
-		if !policy.MatchAction(a, action) {
-			return true
+	if len(st.NotActions) > 0 {
+		for _, a := range st.NotActions {
+			if policy.MatchAction(a, action) {
+				return false
+			}
 		}
+		return true
 	}
 	return false
 }
@@ -96,7 +86,7 @@ func actionMatches(st policy.Statement, action string) bool {
 func resourceMatches(st policy.Statement, resource string) bool {
 	if len(st.NotResources) > 0 {
 		for _, r := range st.NotResources {
-			if policy.MatchAction(r, resource) {
+			if policy.MatchResource(r, resource) {
 				return false
 			}
 		}

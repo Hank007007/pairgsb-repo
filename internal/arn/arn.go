@@ -17,34 +17,27 @@ type ARN struct {
 	Resource  string
 }
 
-// Parse splits raw into ARN segments. The first segment must be "arn".
-// Fields that are not present in raw are returned empty.
+// Parse splits raw into ARN segments. A resource ARN has exactly six
+// colon-separated segments and the first segment must be "arn".
 func Parse(raw string) (ARN, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ARN{}, fmt.Errorf("arn: empty value")
 	}
 	fields := strings.Split(raw, ":")
+	if len(fields) != 6 {
+		return ARN{}, fmt.Errorf("arn: %q has %d segments, want 6", raw, len(fields))
+	}
 	if fields[0] != "arn" {
 		return ARN{}, fmt.Errorf("arn: %q does not start with \"arn\"", raw)
 	}
-	segment := func(i int) string {
-		if i < len(fields) {
-			return fields[i]
-		}
-		return ""
-	}
-	var resource string
-	if len(fields) > 5 {
-		resource = strings.Join(fields[5:], ":")
-	}
 	return ARN{
 		Raw:       raw,
-		Partition: segment(1),
-		Service:   segment(2),
-		Region:    segment(3),
-		Account:   segment(4),
-		Resource:  resource,
+		Partition: fields[1],
+		Service:   fields[2],
+		Region:    fields[3],
+		Account:   fields[4],
+		Resource:  fields[5],
 	}, nil
 }
 

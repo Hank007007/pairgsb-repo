@@ -1,0 +1,15 @@
+{
+  "name": "segseal-jose-intake",
+  "version": "0.1.0",
+  "description": "JWE compact intake layer for the segseal partner profile",
+  "private": true,
+  "type": "commonjs",
+  "main": "lib/intake.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "UNLICENSED"
+}

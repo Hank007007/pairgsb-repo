@@ -1,0 +1,23 @@
+# Runtime and package manager artifacts
+node_modules/
+npm-debug.log*
+.npm/
+
+# Build output and caches
+dist/
+build/
+out/
+coverage/
+.cache/
+*.tsbuildinfo
+
+# Local prompt and log files
+*.log
+*.prompt.txt
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

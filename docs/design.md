@@ -149,13 +149,10 @@ lengths, tag verification, and a decodable claims object. Tokens in the suite
 are minted with the helpers in `tools/token-fixtures.js`, which produce the
 protected text once and use those same bytes for both the segment and the AAD.
 
-Tokens that a well formed sender would never emit — a differently spelled
-segment, a header with unusual formatting, a `crit` list that does not match
-the header, a `kid` from another namespace, an algorithm outside the profile,
-a claims document with a repeated name — are not represented in the fixtures,
-because the fixtures only model conforming input. Exercising those rules means
-building the token by hand, byte for byte, so that it differs from a good
-token in exactly one respect.
+The fixtures model conforming senders, so a token built with them is canonical
+and self consistent by construction. A case that needs a token shaped in some
+other way has to be assembled from its segments directly rather than through
+the fixtures.
 
 ## Error reporting
 

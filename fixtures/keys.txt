@@ -1,0 +1,38 @@
+# Demo keys, one per line. Lines starting with '#' and blank lines are ignored.
+# The demo pairs the Nth key with the Nth entry of its scope list.
+
+# acme / prod / read:orders
+km_prod_k7m2n9qz_k7m2n9qz4f8c1a3b5d7e9f2a4c6b8d0e
+
+# globex / staging / read:orders + write:orders
+km_staging_r2s4t6u8_r2s4t6u8v0w1x3y5z7a9b2c4d6e8f0a1
+
+# initech / prod / read:orders, minted under pepper version 2
+km_prod_p1q3r5s7_p1q3r5s7t9u2v4w6x8y0z2a4b6c8d0e2
+
+# umbrella / prod / read:orders, record is revoked
+km_prod_m3n5o7p9_m3n5o7p9q1r2s4t6u8v0w1x3y5z7a9b1
+
+# hooli / dev / read:orders, record expired in 2025
+km_dev_d4e6f8g2_d4e6f8g2h2j3k5m7n9p1q3r5s7t9u1v3
+
+# acme / prod / read:orders, record is past its rotation grace window
+km_prod_z2y3x5w7_z2y3x5w7v9u2t4s6r8q0p2o4n6m8l0k2
+
+# env in the wrong case
+km_PROD_k7m2n9qz_k7m2n9qz4f8c1a3b5d7e9f2a4c6b8d0e
+
+# a separator inside the secret
+km_prod_k7m2n9qz_k7m2n9qz_4f8c1a3b5d7e9f2a4c6b8d0e
+
+# acme / prod, granted read:orders only, caller needs read:orders:admin
+km_prod_s5t7v9w2_s5t7v9w2y4z6a8c2e4g6j8k2m4n6p8q2
+
+# acme / prod, granted read:orders:* without the wildcard being registered
+km_prod_t6u8w2y4_t6u8w2y4z6a8c2e4g6j8k2m4n6p8q2r4
+
+# acme / prod / read:orders, record is minted under pepper version 3
+km_prod_u7v9x2z4_u7v9x2z4a6c8e2g4j6k8m2n4p6q8r2s4
+
+# acme / prod, granted read:orders:* with the wildcard registered
+km_prod_v4w8y2a4_v4w8y2a4b6d8f2h4j6k8m2n4p6q8r2s4

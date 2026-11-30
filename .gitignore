@@ -1,0 +1,38 @@
+# Build output
+/keymintd
+/keymintd.exe
+/demo/verify/verify
+/demo/verify/verify.exe
+/bin/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test and coverage output
+*.test
+*.out
+coverage.*
+/coverage/
+
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Local scratch
+/tmp/
+/.cache/

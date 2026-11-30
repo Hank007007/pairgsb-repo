@@ -1,0 +1,107 @@
+{
+  "pepperVersions": [1, 2],
+  "records": [
+    {
+      "tenant": "acme",
+      "env": "prod",
+      "id": "k7m2n9qz",
+      "digest": "1668cd5b1a2fdad47b7dfb1cb61324be0697a5505eb0ebf8a7921ca780b464ca",
+      "pepperVersion": 1,
+      "scopes": ["read:orders"],
+      "wildcards": [],
+      "expiresAt": "2030-01-01T00:00:00Z"
+    },
+    {
+      "tenant": "globex",
+      "env": "staging",
+      "id": "r2s4t6u8",
+      "digest": "3ce9120d9697aee811dd4cacfd334c62c36b7d482bc823155fdba84010a6b60d",
+      "pepperVersion": 1,
+      "scopes": ["read:orders", "write:orders"],
+      "wildcards": [],
+      "expiresAt": "2030-01-01T00:00:00Z"
+    },
+    {
+      "tenant": "initech",
+      "env": "prod",
+      "id": "p1q3r5s7",
+      "digest": "3694eb02a904cb7d97bad5f741c7df2e87ae2642085397c1c9fed8b80308a74c",
+      "pepperVersion": 2,
+      "scopes": ["read:orders"],
+      "wildcards": [],
+      "expiresAt": "2030-01-01T00:00:00Z"
+    },
+    {
+      "tenant": "umbrella",
+      "env": "prod",
+      "id": "m3n5o7p9",
+      "digest": "1d54b63d8aae6e71d4ed2e2ac19b5dcc91c215e70e18bc0fb7eb8b1c0ae09fb0",
+      "pepperVersion": 1,
+      "scopes": ["read:orders"],
+      "wildcards": [],
+      "expiresAt": "2030-01-01T00:00:00Z",
+      "revoked": true
+    },
+    {
+      "tenant": "hooli",
+      "env": "dev",
+      "id": "d4e6f8g2",
+      "digest": "ad5fc07acf9c07334a65e31642770a0ac7c5abd38ec25be4ac443c2aa4ebe6fc",
+      "pepperVersion": 1,
+      "scopes": ["read:orders"],
+      "wildcards": [],
+      "expiresAt": "2025-06-01T00:00:00Z"
+    },
+    {
+      "tenant": "acme",
+      "env": "prod",
+      "id": "z2y3x5w7",
+      "digest": "73f743a8108f7c914e5542d44f7c7610c1c4af9f6ab5fea033acba3bd0a5cf4c",
+      "pepperVersion": 1,
+      "scopes": ["read:orders"],
+      "wildcards": [],
+      "expiresAt": "2030-01-01T00:00:00Z",
+      "graceUntil": "2025-05-01T00:00:00Z"
+    },
+    {
+      "tenant": "acme",
+      "env": "prod",
+      "id": "s5t7v9w2",
+      "digest": "d32899229db0a2ee2db59458aecc17529de2469bb5adee82241dcf0a0efd7f53",
+      "pepperVersion": 1,
+      "scopes": ["read:orders"],
+      "wildcards": [],
+      "expiresAt": "2030-01-01T00:00:00Z"
+    },
+    {
+      "tenant": "acme",
+      "env": "prod",
+      "id": "t6u8w2y4",
+      "digest": "22796b89cdbb0335900b59d3d5c7f3bcc6c196273ca1898ab0166f3e8369947c",
+      "pepperVersion": 1,
+      "scopes": ["read:orders:*"],
+      "wildcards": [],
+      "expiresAt": "2030-01-01T00:00:00Z"
+    },
+    {
+      "tenant": "acme",
+      "env": "prod",
+      "id": "u7v9x2z4",
+      "digest": "799e941996a232f9b26c252225bd7c1c82e13ba49d88545e2ffcc532b90f1522",
+      "pepperVersion": 3,
+      "scopes": ["read:orders"],
+      "wildcards": [],
+      "expiresAt": "2030-01-01T00:00:00Z"
+    },
+    {
+      "tenant": "acme",
+      "env": "prod",
+      "id": "v4w8y2a4",
+      "digest": "bf0ef0a492bcf76a90a9fb6606f2b5926be15707466f570b27e937e90e7894e7",
+      "pepperVersion": 1,
+      "scopes": ["read:orders:*"],
+      "wildcards": ["read:orders:*"],
+      "expiresAt": "2030-01-01T00:00:00Z"
+    }
+  ]
+}

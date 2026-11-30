@@ -1,0 +1,37 @@
+{
+  "clients": [
+    {
+      "client_id": "web-app",
+      "type": "confidential",
+      "redirect_uris": [
+        "https://app.example.com/cb"
+      ],
+      "scopes": ["openid", "profile", "email", "offline_access"]
+    },
+    {
+      "client_id": "spa",
+      "type": "public",
+      "redirect_uris": [
+        "https://spa.example.com/callback",
+        "https://spa.example.com/callback/"
+      ],
+      "scopes": ["openid", "profile", "email"]
+    },
+    {
+      "client_id": "tv-device",
+      "type": "device",
+      "redirect_uris": [
+        "https://tv.example.com/device/callback"
+      ],
+      "scopes": ["openid", "profile"]
+    },
+    {
+      "client_id": "legacy-portal",
+      "type": "confidential",
+      "redirect_uris": [
+        "https://legacy.example.com/oauth/*"
+      ],
+      "scopes": ["openid", "profile"]
+    }
+  ]
+}

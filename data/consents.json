@@ -1,0 +1,14 @@
+{
+  "consents": [
+    {
+      "user_id": "u-1001",
+      "client_id": "web-app",
+      "scopes": ["openid", "profile"]
+    },
+    {
+      "user_id": "u-2002",
+      "client_id": "spa",
+      "scopes": ["openid"]
+    }
+  ]
+}

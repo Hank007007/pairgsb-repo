@@ -1,0 +1,7 @@
+{
+  "challenge": "Zml4ZWQtcmVnaXN0cmF0aW9uLWNoYWxsZW5nZS0wMDAx",
+  "clientDataJSON": "eyJjaGFsbGVuZ2UiOiJabWw0WldRdGNtVm5hWE4wY21GMGFXOXVMV05vWVd4c1pXNW5aUzB3TURBeCIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tIiwidHlwZSI6IndlYmF1dGhuLmNyZWF0ZSJ9",
+  "origin": "https://app.example.com",
+  "rpId": "example.com",
+  "type": "webauthn.create"
+}

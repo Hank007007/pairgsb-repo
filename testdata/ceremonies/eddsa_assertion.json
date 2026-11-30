@@ -1,0 +1,12 @@
+{
+  "alg": -8,
+  "authenticatorData": "o3mm9u6vuaVeN4wRgDTidR5oL6ufLTCrE9ISVYbOGUcFAAAAAw",
+  "challenge": "Zml4ZWQtZWRkc2EtY2hhbGxlbmdlLTAwMDM",
+  "clientDataJSON": "eyJjaGFsbGVuZ2UiOiJabWw0WldRdFpXUmtjMkV0WTJoaGJHeGxibWRsTFRBd01ETSIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmV4YW1wbGUuY29tIiwidHlwZSI6IndlYmF1dGhuLmdldCJ9",
+  "coseKey": "pCFYIAv6gkvMiztiFP40Ro58FUaDZXQTMLlykxrNQXgrwwOSIAYBAQMn",
+  "credentialId": "Zml4ZWQtZWRkc2EtY3JlZGVudGlhbA",
+  "origin": "https://app.example.com",
+  "rpId": "example.com",
+  "signCount": 3,
+  "signature": "DmlJ0a_PvltxvbY2irE05WaH9rB1sFPaEr66Atwy1t7gvgZ0ZOLFU_BTR7wbz5G3FKkS6vKsYx3LoLN77HyfBA"
+}

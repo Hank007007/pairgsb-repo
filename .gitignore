@@ -1,0 +1,30 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+
+# Go coverage and profiling
+*.out
+*.prof
+coverage.*
+coverage.html
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Editor and OS caches
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Local scratch
+.build.prompt.txt

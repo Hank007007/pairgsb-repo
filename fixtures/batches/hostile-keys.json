@@ -1,0 +1,5 @@
+[
+  {"op":"get","key":"upload:q4 report final.pdf"},
+  {"op":"get","key":"upload:line1\r\nDEL t:acme:orders:all"},
+  {"op":"get","key":"order:ORD-88\u0000x"}
+]

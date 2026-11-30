@@ -1,0 +1,15 @@
+{
+  "name": "respgrate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "HTTP command gateway in front of Redis for multi-tenant SDKs",
+  "main": "src/api/handler.js",
+  "scripts": {
+    "test": "node --test",
+    "demo": "node demo/replay.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

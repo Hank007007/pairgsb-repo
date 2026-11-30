@@ -1,0 +1,4 @@
+[
+  {"op":"set","key":"order:ORD-9","value":"张三的订单","ttl":300},
+  {"op":"get","key":"order:ORD-9"}
+]

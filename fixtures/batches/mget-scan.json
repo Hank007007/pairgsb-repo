@@ -1,0 +1,4 @@
+[
+  {"op":"mget","keys":["user:1001","user:1002","user:1003"]},
+  {"op":"scan","match":"session:*","count":200}
+]

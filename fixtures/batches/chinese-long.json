@@ -1,0 +1,4 @@
+[
+  {"op":"set","key":"order:ORD-9:note","value":"张三的订单已经发货，请注意查收，若有问题请联系客服。","ttl":600},
+  {"op":"get","key":"order:ORD-9:note"}
+]

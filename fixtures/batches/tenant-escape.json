@@ -1,0 +1,5 @@
+[
+  {"op":"get","key":"t:victim:session:9f3"},
+  {"op":"mget","keys":["t:victim:user:1001","user:1002"]},
+  {"op":"scan","match":"t:*","count":50}
+]

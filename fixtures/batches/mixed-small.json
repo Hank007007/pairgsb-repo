@@ -1,0 +1,5 @@
+[
+  {"op":"get","key":"session:9f3"},
+  {"op":"set","key":"session:9f3","value":"alice","ttl":300},
+  {"op":"del","keys":["session:1a0"]}
+]

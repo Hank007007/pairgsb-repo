@@ -80,7 +80,7 @@ def needs_consent(
     """Return whether the consent screen must be shown for this request."""
     requested = set(requested_scopes)
     stored = _stored_scopes(repo, user_id, client_id)
-    return not (requested & stored)
+    return not requested <= stored
 
 
 def record(
@@ -90,4 +90,6 @@ def record(
     granted_scopes: Iterable[str],
 ) -> None:
     """Persist the user's consent decision for a client."""
-    repo.save((user_id, client_id), set(granted_scopes))
+    key = (user_id, client_id)
+    merged = _stored_scopes(repo, user_id, client_id) | set(granted_scopes)
+    repo.save(key, merged)

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 __all__ = ["PKCE_METHODS", "check_challenge"]
 
-PKCE_METHODS = ("S256", "plain")
+PKCE_METHODS = ("S256",)
+
+_BASE64URL_ALPHABET = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+)
 
 
 def check_challenge(challenge: str | None, method: str | None) -> bool:
@@ -19,8 +23,8 @@ def check_challenge(challenge: str | None, method: str | None) -> bool:
         return False
     if method not in PKCE_METHODS:
         return False
-    if len(challenge) < 43:
+    if not 43 <= len(challenge) <= 128:
         return False
-    if not all(char.isalnum() or char in "+/=" for char in challenge):
+    if not all(char in _BASE64URL_ALPHABET for char in challenge):
         return False
     return True

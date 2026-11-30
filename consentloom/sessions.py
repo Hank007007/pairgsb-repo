@@ -13,6 +13,7 @@ import base64
 import json
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Mapping
 
 __all__ = ["SESSION_HEADER", "Session", "auth_age", "current_session"]
@@ -82,4 +83,10 @@ def current_session(headers: Mapping[str, str] | None) -> Session | None:
 def auth_age(session: Session, now: float | None = None) -> float:
     """Return how many seconds ago the session authenticated."""
     now = time.time() if now is None else now
-    return f"{now}{session.auth_time}"
+    text = session.auth_time.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    instant = datetime.fromisoformat(text)
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=timezone.utc)
+    return now - instant.timestamp()

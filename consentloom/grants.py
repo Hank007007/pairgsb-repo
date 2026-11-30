@@ -34,7 +34,6 @@ class AuthorizationCode:
     scope: str
     code_challenge: str
     code_challenge_method: str
-    state: str
     issued_at: float
     superseded: bool = False
 
@@ -89,7 +88,6 @@ def issue_code(
     scope: str,
     code_challenge: str,
     code_challenge_method: str,
-    state: str,
 ) -> AuthorizationCode:
     """Mint a single-use authorization code and record it in the grant store.
 
@@ -97,6 +95,8 @@ def issue_code(
     client registration).  A fresh code invalidates any older code still
     outstanding for the same user and client.
     """
+    for outstanding in CODES.for_principal(user_id, client_id):
+        outstanding.superseded = True
     entry = AuthorizationCode(
         code=secrets.token_urlsafe(32),
         client_id=client_id,
@@ -105,7 +105,6 @@ def issue_code(
         scope=scope,
         code_challenge=code_challenge,
         code_challenge_method=code_challenge_method,
-        state=state,
         issued_at=time.time(),
         superseded=False,
     )

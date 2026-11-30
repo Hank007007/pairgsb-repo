@@ -18,7 +18,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from .audit import AuditLog
 from .clients import Client
 from .consent import ConsentStore, needs_consent, record
-from .grants import issue_code
+from .grants import ScopeError, issue_code, parse_scope
 from .pkce import check_challenge
 from .sessions import auth_age, current_session
 
@@ -147,6 +147,7 @@ def handle_authorize(request: AuthorizeRequest, ctx: AuthorizeContext) -> Author
 
     redirect_uri = params.get("redirect_uri", "")
     state = params.get("state", "")
+    prompts = set((params.get("prompt") or "").split())
 
     if not client.uri_matches(redirect_uri):
         ctx.audit.write(
@@ -155,18 +156,32 @@ def handle_authorize(request: AuthorizeRequest, ctx: AuthorizeContext) -> Author
             decision="invalid_redirect_uri",
             granted=False,
         )
-        return _redirect(_with_query(redirect_uri, error="invalid_request", state=state))
+        return _page(
+            400,
+            "Invalid redirect URI",
+            "The redirect URI does not match the client registration.",
+        )
 
     raw_scope = params.get("scope", "")
-    requested = list(dict.fromkeys(raw_scope.split()))
-    granted = [scope for scope in requested if scope in client.scopes]
+    try:
+        granted = list(parse_scope(raw_scope, client.scopes))
+    except ScopeError:
+        ctx.audit.write(
+            action="authorize",
+            client_id=client.client_id,
+            decision="invalid_scope",
+            granted=False,
+        )
+        return _redirect(
+            _with_query(redirect_uri, error="invalid_scope", state=state or None)
+        )
 
-    challenge = params.get("code_challenge")
-    method = params.get("code_challenge_method")
+    challenge = params.get("code_challenge") or None
+    method = params.get("code_challenge_method") or None
     if challenge:
         pkce_ok = check_challenge(challenge, method)
     else:
-        pkce_ok = client.type == "public"
+        pkce_ok = not client.require_pkce
 
     if not pkce_ok:
         ctx.audit.write(
@@ -176,7 +191,7 @@ def handle_authorize(request: AuthorizeRequest, ctx: AuthorizeContext) -> Author
             granted=False,
         )
         return _redirect(
-            _with_query(redirect_uri, error="invalid_request", state=state)
+            _with_query(redirect_uri, error="invalid_request", state=state or None)
         )
 
     session = current_session(request.headers)
@@ -187,18 +202,23 @@ def handle_authorize(request: AuthorizeRequest, ctx: AuthorizeContext) -> Author
             decision="login_required",
             granted=False,
         )
+        if "none" in prompts:
+            return _redirect(
+                _with_query(redirect_uri, error="login_required", state=state or None)
+            )
         return _redirect("/login")
 
-    prompts = set((params.get("prompt") or "").split())
     reauth = "login" in prompts
     max_age_raw = params.get("max_age")
     if max_age_raw is not None:
         try:
+            max_age = int(max_age_raw)
             age = auth_age(session, now=ctx.now())
-            if age > int(max_age_raw):
+        except (TypeError, ValueError):
+            reauth = True
+        else:
+            if max_age <= 0 or age > max_age:
                 reauth = True
-        except Exception:
-            pass
 
     if reauth:
         ctx.audit.write(
@@ -208,6 +228,10 @@ def handle_authorize(request: AuthorizeRequest, ctx: AuthorizeContext) -> Author
             granted=False,
             user_id=session.user_id,
         )
+        if "none" in prompts:
+            return _redirect(
+                _with_query(redirect_uri, error="login_required", state=state or None)
+            )
         return _redirect("/login")
 
     approving = request.method.upper() == "POST" and params.get("consent") == "approve"
@@ -217,10 +241,9 @@ def handle_authorize(request: AuthorizeRequest, ctx: AuthorizeContext) -> Author
             client_id=client.client_id,
             user_id=session.user_id,
             redirect_uri=redirect_uri,
-            scope=raw_scope,
+            scope=" ".join(granted),
             code_challenge=challenge or "",
             code_challenge_method=method or "",
-            state=state,
         )
         ctx.audit.write(
             action="authorize",
@@ -228,11 +251,12 @@ def handle_authorize(request: AuthorizeRequest, ctx: AuthorizeContext) -> Author
             decision="granted",
             granted=True,
             user_id=session.user_id,
-            code=entry.code,
         )
-        return _redirect(_with_query(redirect_uri, code=entry.code, state=state))
+        return _redirect(_with_query(redirect_uri, code=entry.code, state=state or None))
 
-    if needs_consent(ctx.consent, session.user_id, client.client_id, granted):
+    if "consent" in prompts or needs_consent(
+        ctx.consent, session.user_id, client.client_id, granted
+    ):
         ctx.audit.write(
             action="authorize",
             client_id=client.client_id,
@@ -240,16 +264,19 @@ def handle_authorize(request: AuthorizeRequest, ctx: AuthorizeContext) -> Author
             granted=False,
             user_id=session.user_id,
         )
+        if "none" in prompts:
+            return _redirect(
+                _with_query(redirect_uri, error="consent_required", state=state or None)
+            )
         return _consent_form(params, client, granted)
 
     entry = issue_code(
         client_id=client.client_id,
         user_id=session.user_id,
         redirect_uri=redirect_uri,
-        scope=raw_scope,
+        scope=" ".join(granted),
         code_challenge=challenge or "",
         code_challenge_method=method or "",
-        state=state,
     )
     ctx.audit.write(
         action="authorize",
@@ -257,6 +284,5 @@ def handle_authorize(request: AuthorizeRequest, ctx: AuthorizeContext) -> Author
         decision="granted",
         granted=True,
         user_id=session.user_id,
-        code=entry.code,
     )
-    return _redirect(_with_query(redirect_uri, code=entry.code))
+    return _redirect(_with_query(redirect_uri, code=entry.code, state=state or None))

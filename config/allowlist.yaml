@@ -1,0 +1,33 @@
+# Allowlist for the intake virtual machine.
+#
+# Each entry is either an exact dotted class/function name (module.Class) or
+# a namespace entry (module.*).  See docs/pickle-policy.md for the rules that
+# apply to both spellings.
+
+allow:
+  # scalar helpers produced by the stdlib pickler itself
+  - _codecs.encode
+  - builtins.bytearray
+  - builtins.set
+  - builtins.frozenset
+  - builtins.object
+  - copyreg._reconstructor
+
+  # value types carried between cache nodes
+  - decimal.Decimal
+  - datetime.date
+  - datetime.time
+  - datetime.timedelta
+
+  # application models
+  - db.models.User
+  - db.models.*
+
+  # legacy namespace kept for blobs from the 1.x nodes
+  - legacy.cache.*
+
+# Persistent ids that upstream nodes may reference.  Every id used in a blob
+# must appear here.
+persistent:
+  tenant: default
+  shard: shard-0

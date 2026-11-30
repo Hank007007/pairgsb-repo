@@ -1,0 +1,36 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# pytest
+.pytest_cache/
+.cache/
+
+# packaging / build output
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+sdist/
+
+# coverage
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# environments
+.venv/
+venv/
+.env
+
+# editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# local scratch
+*.log
+*.tmp

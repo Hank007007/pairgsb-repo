@@ -1,0 +1,6 @@
+# demo credential store: username:encoded-record
+ada:sha256$WwegKZ6kfrV5mxXQ3z4XUQ$_sI8GThb99fEODkdUfi4wsRvJqOWN5scJ6ems8abYE4
+bob:pbkdf2$HFST6-GwDAAICya2wIS0Rg$120000$yT59-XHGEObiW5mbt-7bC1R_KQ5GrJhkG93kijJvrcc
+cleo:scrypt$ork0uGYnUSzZUOEJRgCBbQ$4096$8$1$8l1cjVzpy2mUcP7ZeTzG571T9TDCI747O9ENrdKCfgI
+dave:scrypt$1MLbYV--C-ZIADTDoLNYAg$4096$8$1$0$FvDszb_vzuvHEDL5amcCadPyuVc9EzpdEYTCu5jVMIg
+erin:scrypt$L0tzOPE3LRQl8Icp-HvU9A$16384$8$1$1$GVLaoOzMs9FeWrpFkvilBztaBCQ2wnmp1Ie_NheE29k

@@ -1,0 +1,29 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test and coverage output
+*.test
+*.out
+coverage.*
+profile.*
+
+# Tooling caches
+/.cache/
+/.gocache/
+/.gomodcache/
+
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local task notes
+.build.prompt.txt

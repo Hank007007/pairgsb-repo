@@ -1,0 +1,28 @@
+{
+  "tenant": "globex",
+  "path": "apps/web",
+  "version": 1,
+  "entries": [
+    {
+      "name": "DB_PASSWORD",
+      "blob": "Z2xvYmV4fGFwcHMvd2VifDEKZOlbIKwlL0Oyd3pFSt1WDZrTgq2FqDERvoV/gGU1EdfXVZX/yiNh0QzVH/alsMcoNHzSuiRC7/DH4HkY2pUh+Ptu7xFUf/x1FfjTBJvO/emNjVjSMmMxnhBGpy6hVIzRpPaS",
+      "readers": [
+        "team-globex"
+      ]
+    },
+    {
+      "name": "API_KEY",
+      "blob": "Z2xvYmV4fGFwcHMvd2VifDEK9en7GgJASSgeW9qrO8He7w/c3y824UwdrzumBIA7FJQvaUTqpFkCV/q8AS/3J4Xv+B2ev2MJNAMvAg7LV0j9Rlc=",
+      "readers": [
+        "team-globex"
+      ]
+    },
+    {
+      "name": "NOTIFY_TOKEN",
+      "blob": "Z2xvYmV4fGFwcHMvd2VifDEKzyUSceIq6/kh18YiR49nkwjPgST4RAhZvt06JC7oyhv180VgGEyD58nuVoPMFUL/wVEChdyv/8bCHiU=",
+      "readers": [
+        "team-globex"
+      ]
+    }
+  ]
+}

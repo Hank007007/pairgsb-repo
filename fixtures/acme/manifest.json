@@ -1,0 +1,36 @@
+{
+  "tenant": "acme",
+  "path": "apps/web",
+  "version": 3,
+  "entries": [
+    {
+      "name": "DB_PASSWORD",
+      "blob": "YWNtZXxhcHBzL3dlYnwzCj27fXikvCM/qylDjLP0H2jdySFDWrSu9V96cpH3hxX4kKjjPaZaVE0cwwifqq/0vbSQI7Z3euwfygrz12M6mu/ONQ+0dOC+aozSy8JxOUdYLQUPTMEecpBkwRQyRvSDOO4=",
+      "readers": [
+        "team-platform",
+        "team-web"
+      ]
+    },
+    {
+      "name": "API_KEY",
+      "blob": "YWNtZXxhcHBzL3dlYnwzCkfFgL0ip1Jp7YzKWf1qD+9CsnyQfCKMC0z+3+IN9FaWffvhQJ7/C+LtZOhpaKR9jC30ziTSDVDIv4wuTtq0W7XQIJDK",
+      "readers": [
+        "team-web"
+      ]
+    },
+    {
+      "name": "AWS_REGION",
+      "blob": "YWNtZXxhcHBzL3dlYnwzCo8FUaAcqk5N8HAh127TsPbJckGSnO153lMLkJs9Vz9gakj/UYeNmNBsWNx/V5W8j0CpCQop",
+      "readers": [
+        "team-platform"
+      ]
+    },
+    {
+      "name": "SESSION_ID",
+      "blob": "YWNtZXxhcHBzL3dlYnwzCklLh4tLwTUemhp/LNIdDhiaX0safFtqzWA9WO8kNSoFnCr9Oeabhrl05TI2/CcvmRyx",
+      "readers": [
+        "team-web"
+      ]
+    }
+  ]
+}

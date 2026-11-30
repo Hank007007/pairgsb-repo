@@ -1,0 +1,17 @@
+{
+  "tenant": "edge",
+  "samples": [
+    {
+      "name": "upstream_errors_total",
+      "type": "counter",
+      "help": "errors reported by the edge proxy\ncounted per upstream",
+      "labels": {
+        "region": "ap-south",
+        "upstream": "https://api.example.com/v2/orders?retry=3",
+        "message": "upstream said \"slow down\"\nretry scheduled"
+      },
+      "value": 17,
+      "timestamp": 1735689600789
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+exposieve
+exposieve-demo
+
+# Go test and tooling artifacts
+*.test
+*.out
+coverage.*
+profile.*
+*.prof
+
+# Local scratch space
+.scratch/
+tmp/
+
+# Editor and OS files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Task scaffolding
+.build.prompt.txt

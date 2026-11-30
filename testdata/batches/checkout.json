@@ -1,0 +1,21 @@
+{
+  "tenant": "checkout",
+  "samples": [
+    {
+      "name": "cart_size",
+      "type": "gauge",
+      "help": "items in the shopper's cart",
+      "labels": {"region": "us-east", "tier": "gold"},
+      "value": 3,
+      "timestamp": 1735689600456
+    },
+    {
+      "name": "http_requests_total",
+      "type": "counter",
+      "help": "requests served",
+      "labels": {"region": "us-east", "tenant": "payments"},
+      "value": 99012,
+      "timestamp": 1735689600456
+    }
+  ]
+}

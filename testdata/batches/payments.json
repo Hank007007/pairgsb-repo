@@ -1,0 +1,29 @@
+{
+  "tenant": "payments",
+  "samples": [
+    {
+      "name": "orders_total",
+      "type": "counter",
+      "help": "orders accepted by the payments API",
+      "labels": {"region": "eu-west", "path": "/v1/pay"},
+      "value": 1284,
+      "timestamp": 1735689600123
+    },
+    {
+      "name": "orders_total",
+      "type": "counter",
+      "help": "orders accepted by the payments API",
+      "labels": {"path": "/v1/pay", "region": "us-east"},
+      "value": 932,
+      "timestamp": 1735689600123
+    },
+    {
+      "name": "checkout_duration_seconds",
+      "type": "histogram",
+      "help": "checkout latency",
+      "labels": {"region": "eu-west"},
+      "value": 0.42,
+      "timestamp": 1735689600123
+    }
+  ]
+}

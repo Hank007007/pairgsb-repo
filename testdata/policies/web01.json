@@ -1,0 +1,17 @@
+{
+  "allow_principals": [
+    "alice",
+    "bob"
+  ],
+  "allowed_cas": [
+    "AAAAC3NzaC1lZDI1NTE5AAAAIAOhB7/zzhC+HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4"
+  ],
+  "deny_principals": [],
+  "host": "web01.corp.example",
+  "principal_map": [
+    {
+      "account": "alice",
+      "pattern": "^alice$"
+    }
+  ]
+}

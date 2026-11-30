@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gatecert"
+version = "0.1.0"
+description = "Short-lived SSH user certificates for the bastion fleet"
+requires-python = ">=3.11"
+dependencies = ["cryptography>=41"]
+
+[tool.setuptools.packages.find]
+include = ["gatecert*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

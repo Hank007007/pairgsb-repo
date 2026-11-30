@@ -1,0 +1,11 @@
+From: carol@partner.example
+To: alice@corp.example
+Date: Mon, 02 Mar 2026 11:30:00 +0000
+Message-ID: <reply-0007@corp.example>
+In-Reply-To: <broken-mid
+References: <root-0001@corp.example> <broken-mid
+Subject: Budget question
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Can we move the budget review to Friday?

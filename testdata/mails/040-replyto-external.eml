@@ -1,0 +1,13 @@
+From: bob@corp.example
+To: alice@corp.example
+Cc: dave@corp.example, partner@外部.example
+Date: Mon, 02 Mar 2026 10:00:00 +0000
+Message-ID: <reply-0004@corp.example>
+In-Reply-To: <reply-0002@corp.example>
+References: <root-0001@corp.example> <reply-0002@corp.example>
+Reply-To: Mallory <mallory@evil.example>
+Subject: Re: RE: [list] 转发: Project Plan
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Forwarding this along.

@@ -1,0 +1,11 @@
+From: bob@corp.example
+To: alice@corp.example
+Date: Mon, 02 Mar 2026 09:15:00 +0000
+Message-ID: <reply-0002@corp.example>
+In-Reply-To: <root-0001@corp.example>
+References: <root-0001@corp.example>
+Subject: Re: Project Plan
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Looks good. One question about section 2.

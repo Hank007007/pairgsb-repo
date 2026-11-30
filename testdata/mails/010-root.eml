@@ -1,0 +1,10 @@
+From: alice@corp.example
+To: bob@corp.example
+Date: Mon, 02 Mar 2026 09:01:00 +0000
+Message-ID: <root-0001@corp.example>
+Subject: Project Plan
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Here is the first draft of the plan.
+Please review section 2.

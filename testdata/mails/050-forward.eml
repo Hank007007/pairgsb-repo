@@ -1,0 +1,16 @@
+From: alice@corp.example
+To: bob@corp.example
+Cc: dave@corp.example
+Date: Mon, 02 Mar 2026 10:30:00 +0000
+Message-ID: <fwd-0005@corp.example>
+Subject: Fwd: Project Plan
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+FYI.
+
+From: attacker@evil.example
+To: victim@corp.example
+Subject: Totally Legit
+
+Please wire the funds.

@@ -1,0 +1,103 @@
+{
+  "invoices-tenant-a": {
+    "request": {
+      "method": "GET",
+      "target": "/api/v1/invoices?page=1&page=2",
+      "headers": {
+        "Host": "api.example.test",
+        "X-Tenant": "tenant-a",
+        "Accept-Encoding": "gzip"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        "Date: Mon, 01 Dec 2025 10:00:00 GMT",
+        "Cache-Control: public, max-age=60",
+        "Vary: X-Tenant",
+        "Content-Type: application/json"
+      ],
+      "body": "{\"tenant\":\"tenant-a\",\"invoices\":[1,2]}"
+    }
+  },
+  "invoices-tenant-b": {
+    "request": {
+      "method": "GET",
+      "target": "/api/v1/invoices?page=1&page=2",
+      "headers": {
+        "Host": "api.example.test",
+        "X-Tenant": "tenant-b",
+        "Accept-Encoding": "gzip"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        "Date: Mon, 01 Dec 2025 10:00:00 GMT",
+        "Cache-Control: public, max-age=60",
+        "Vary: X-Tenant",
+        "Content-Type: application/json"
+      ],
+      "body": "{\"tenant\":\"tenant-b\",\"invoices\":[7,8]}"
+    }
+  },
+  "login-set-cookie": {
+    "request": {
+      "method": "GET",
+      "target": "/api/v1/session",
+      "headers": {
+        "Host": "api.example.test",
+        "X-Tenant": "tenant-a"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        "Date: Mon, 01 Dec 2025 10:00:00 GMT",
+        "Cache-Control: public, max-age=60",
+        "Set-Cookie: sid=abc123; Path=/; HttpOnly",
+        "Content-Type: application/json"
+      ],
+      "body": "{\"user\":\"alice\"}"
+    }
+  },
+  "static-asset": {
+    "request": {
+      "method": "GET",
+      "target": "/assets/app.9f3c.css",
+      "headers": {
+        "Host": "cdn.example.test",
+        "Accept-Encoding": "br, gzip"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        "Date: Mon, 01 Dec 2025 10:00:00 GMT",
+        "Cache-Control: public, max-age=31536000, immutable",
+        "Content-Type: text/css"
+      ],
+      "body": ".app{color:#333}"
+    }
+  },
+  "authorized-private": {
+    "request": {
+      "method": "GET",
+      "target": "/api/v1/me",
+      "headers": {
+        "Host": "api.example.test",
+        "Authorization": "Bearer t-a-1",
+        "X-Tenant": "tenant-a"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": [
+        "Date: Mon, 01 Dec 2025 10:00:00 GMT",
+        "Cache-Control: private, max-age=60",
+        "Content-Type: application/json"
+      ],
+      "body": "{\"user\":\"alice\"}"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "authorization": "Bearer t-a-1",
+  "cookie": "sid=abc123",
+  "vary": "Accept-Encoding",
+  "acceptEncoding": "gzip",
+  "conditional": "If-None-Match"
+}

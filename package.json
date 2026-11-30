@@ -1,0 +1,15 @@
+{
+  "name": "varyloom",
+  "version": "0.1.0",
+  "description": "Shared HTTP cache fronting multi-tenant SaaS API origins.",
+  "private": true,
+  "main": "src/edge/proxy.js",
+  "scripts": {
+    "test": "node --test",
+    "demo": "node demo/serve.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

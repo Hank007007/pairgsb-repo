@@ -1,0 +1,11 @@
+Version: "2012-10-17"
+Id: scp-root
+Statement:
+  - Sid: AllowStorageAndRead
+    Effect: Allow
+    Action: ["s3:GetObject", "s3:ListBucket"]
+    Resource: "*"
+  - Sid: DenyIAMChanges
+    Effect: Deny
+    Action: "iam:*"
+    Resource: "*"

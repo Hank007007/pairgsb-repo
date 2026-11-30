@@ -1,0 +1,7 @@
+Version: "2012-10-17"
+Id: boundary-platform
+Statement:
+  - Sid: OnlyStorage
+    Effect: Allow
+    Action: ["s3:*"]
+    Resource: "*"

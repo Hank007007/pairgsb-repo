@@ -1,0 +1,50 @@
+{
+  "responses": {
+    "vaultpin://acme/apps/billing/db-password": {
+      "leaseId": "lease-db-acme-billing",
+      "leaseDuration": 3600,
+      "dynamic": true,
+      "value": {
+        "username": "v-billing-a9f3",
+        "password": "s3cr3t-billing-pw",
+        "connection_url": "postgres://billing-db.acme.internal:5432/billing"
+      }
+    },
+    "vaultpin://acme/apps/billing/api-key": {
+      "leaseId": "lease-kv-acme-billing-apikey",
+      "leaseDuration": 86400,
+      "dynamic": false,
+      "value": {
+        "api_key": "ak_live_billing_77c1"
+      }
+    },
+    "vaultpin://globex/apps/billing/db-password": {
+      "leaseId": "lease-db-globex-billing",
+      "leaseDuration": 3600,
+      "dynamic": true,
+      "value": {
+        "username": "v-billing-g5d1",
+        "password": "s3cr3t-globex-pw",
+        "connection_url": "postgres://billing-db.globex.internal:5432/billing"
+      }
+    },
+    "vaultpin://acme/apps/reporting/db-password": {
+      "leaseId": "lease-db-acme-reporting",
+      "leaseDuration": 1800,
+      "dynamic": true,
+      "value": {
+        "username": "v-reporting-c2e8",
+        "password": "s3cr3t-reporting-pw",
+        "connection_url": "postgres://reporting-db.acme.internal:5432/reporting"
+      }
+    },
+    "vaultpin://acme/kv/team/oncall/phone": {
+      "leaseId": "lease-kv-acme-oncall",
+      "leaseDuration": 604800,
+      "dynamic": false,
+      "value": {
+        "phone": "+1-555-0142"
+      }
+    }
+  }
+}

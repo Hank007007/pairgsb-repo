@@ -1,0 +1,15 @@
+{
+  "name": "vaultpin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reference-based access layer for Vault secrets",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test",
+    "demo": "node demo/read/main.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED"
+}

@@ -1,0 +1,5 @@
+vaultpin://acme/apps/billing/db-password
+vaultpin://acme/apps/billing/api-key
+vaultpin://globex/apps/billing/db-password
+vaultpin://acme/apps/reporting/db-password
+vaultpin://acme/kv/team/oncall/phone

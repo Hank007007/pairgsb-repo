@@ -1,0 +1,24 @@
+{
+  "tenants": {
+    "acme": {
+      "mounts": ["apps/billing", "apps/reporting", "kv/team/*"]
+    },
+    "globex": {
+      "mounts": ["apps/**"]
+    }
+  },
+  "identities": {
+    "acme-billing": {
+      "tenant": "acme",
+      "mounts": ["apps/billing", "kv/team/*"]
+    },
+    "acme-reporting": {
+      "tenant": "acme",
+      "mounts": ["apps/reporting"]
+    },
+    "globex-ops": {
+      "tenant": "globex",
+      "mounts": ["apps/**"]
+    }
+  }
+}

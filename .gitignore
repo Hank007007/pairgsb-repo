@@ -1,0 +1,14 @@
+node_modules/
+coverage/
+.nyc_output/
+dist/
+build/
+out/
+.cache/
+.tmp/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.env
+.env.*

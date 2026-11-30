@@ -1,0 +1,11 @@
+{
+  "name": "ops.events",
+  "columns": {
+    "id": "int",
+    "kind": "text",
+    "payload": "text",
+    "seen_at": "timestamp"
+  },
+  "select": ["id", "kind", "seen_at"],
+  "order": ["id", "seen_at"]
+}

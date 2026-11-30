@@ -1,0 +1,12 @@
+{
+  "name": "sales.orders",
+  "columns": {
+    "id": "int",
+    "tenant": "text",
+    "status": "text",
+    "amount": "number",
+    "created_at": "timestamp"
+  },
+  "select": ["id", "tenant", "status", "amount", "created_at"],
+  "order": ["id", "amount", "created_at"]
+}

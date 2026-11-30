@@ -1,0 +1,14 @@
+{
+  "view": "sales.orders",
+  "select": ["id", "status", "amount"],
+  "where": {
+    "type": "and",
+    "children": [
+      {"type": "cmp", "field": "status", "op": "in", "value": ["paid", "shipped", "refunded"]},
+      {"type": "cmp", "field": "amount", "op": ">=", "value": 100}
+    ]
+  },
+  "order": [{"field": "id", "dir": "asc"}],
+  "limit": 100,
+  "offset": 40
+}

@@ -1,0 +1,16 @@
+{
+  "view": "sales.orders",
+  "select": ["id", "tenant", "status", "amount"],
+  "where": {
+    "type": "and",
+    "children": [
+      {"type": "cmp", "field": "tenant", "op": "=", "value": "acme"},
+      {"type": "or", "children": [
+        {"type": "cmp", "field": "status", "op": "=", "value": "paid"},
+        {"type": "cmp", "field": "status", "op": "=", "value": "shipped"}
+      ]}
+    ]
+  },
+  "order": [{"field": "amount", "dir": "desc", "nulls": "last"}],
+  "limit": 20
+}

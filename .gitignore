@@ -1,0 +1,32 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+toksieve
+
+# Test and coverage artifacts
+*.test
+*.out
+coverage.*
+profile.cov
+cpu.prof
+mem.prof
+
+# Editor / OS noise
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Local cache
+.cache/
+tmp/
+
+# Task scaffolding
+.build.prompt.txt

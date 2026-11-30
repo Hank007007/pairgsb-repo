@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "keys": {
+    "rsa-1": "rsa-test.pub.pem",
+    "ec-1": "ec-test.pub.pem"
+  },
+  "routes": [
+    {
+      "id": "ping",
+      "prefix": "/v1/ping",
+      "method": "GET",
+      "scopes": [],
+      "audience": "svc-api"
+    },
+    {
+      "id": "admin-any",
+      "prefix": "/v1/admin",
+      "method": "*",
+      "scopes": ["admin:read"],
+      "audience": "svc-api",
+      "deny": ["blocked-user"]
+    },
+    {
+      "id": "admin-get",
+      "prefix": "/v1/admin",
+      "method": "GET",
+      "scopes": ["admin:read"],
+      "audience": "svc-api"
+    },
+    {
+      "id": "repo",
+      "prefix": "/v1/repo",
+      "method": "*",
+      "scopes": ["repo:read"],
+      "audience": "svc-api"
+    }
+  ]
+}

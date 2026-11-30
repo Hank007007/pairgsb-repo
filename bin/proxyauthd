@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+'use strict';
+
+const path = require('node:path');
+const { loadPolicy } = require('../lib/policy/load');
+const { DecisionCache } = require('../lib/decision/cache');
+
+const DEFAULTS = {
+  policy: path.join(__dirname, '..', 'testdata', 'policies.json'),
+  keys: path.join(__dirname, '..', 'testdata', 'keys'),
+};
+
+function parseArgs(argv) {
+  const options = { ...DEFAULTS };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--policy') options.policy = argv[++i];
+    else if (arg === '--keys') options.keys = argv[++i];
+    else if (arg === '--help' || arg === '-h') options.help = true;
+    else {
+      process.stderr.write(`unknown argument: ${arg}\n`);
+      process.exit(2);
+    }
+  }
+  return options;
+}
+
+function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help) {
+    process.stdout.write('usage: proxyauthd [--policy FILE] [--keys DIR]\n');
+    return;
+  }
+
+  const cache = new DecisionCache({ maxEntries: 4096, ttlMs: 60000 });
+
+  let policy;
+  try {
+    policy = loadPolicy(options.policy, options.keys);
+  } catch (err) {
+    process.stderr.write(`failed to load policy: ${err.message}\n`);
+    process.exit(1);
+  }
+
+  process.stdout.write(
+    `proxyauthd ready policy=${options.policy} version=${policy.version} routes=${policy.routes.length} keys=${Object.keys(policy.keys).length} cache=${cache.size}\n`,
+  );
+}
+
+main();

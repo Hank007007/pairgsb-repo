@@ -1,0 +1,14 @@
+node_modules/
+npm-debug.log*
+coverage/
+.nyc_output/
+dist/
+build/
+out/
+*.tgz
+*.log
+.DS_Store
+.env
+.cache/
+tmp/
+.build.prompt.txt

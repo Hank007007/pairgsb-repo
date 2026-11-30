@@ -2,6 +2,7 @@ package webauthn
 
 import (
 	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 
@@ -86,6 +87,9 @@ func (v *Verifier) VerifyAssertion(in AssertionInput) (*AssertionResult, error) 
 	if key.Alg != cred.Alg {
 		return nil, fmt.Errorf("%w: key alg %d, registered alg %d", ErrAlgorithm, key.Alg, cred.Alg)
 	}
+	if in.Alg != nil && *in.Alg != cred.Alg {
+		return nil, fmt.Errorf("%w: assertion alg %d, registered alg %d", ErrAlgorithm, *in.Alg, cred.Alg)
+	}
 
 	clientHash := sha256.Sum256(in.ClientDataJSON)
 	signed := make([]byte, 0, len(in.AuthenticatorData)+len(clientHash))
@@ -95,9 +99,34 @@ func (v *Verifier) VerifyAssertion(in AssertionInput) (*AssertionResult, error) 
 		return nil, err
 	}
 
-	if err := v.Registry.Touch(cred.ID); err != nil {
+	if err := checkUserHandle(cred, in.UserHandle); err != nil {
+		return nil, err
+	}
+
+	if ad.SignCount != 0 {
+		if err := v.Registry.AdvanceCounter(cred.ID, ad.SignCount); err != nil {
+			if errors.Is(err, registry.ErrSignCount) {
+				return nil, fmt.Errorf("%w: %v", ErrSignCount, err)
+			}
+			return nil, fmt.Errorf("%w: %v", ErrServer, err)
+		}
+		cred.SignCount = ad.SignCount
+	} else if err := v.Registry.Touch(cred.ID); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrServer, err)
 	}
 
 	return &AssertionResult{Credential: cred, NewCount: ad.SignCount}, nil
+}
+
+func checkUserHandle(cred *registry.Credential, submitted []byte) error {
+	if !cred.Discoverable {
+		return nil
+	}
+	if len(cred.UserHandle) == 0 {
+		return nil
+	}
+	if subtle.ConstantTimeCompare(cred.UserHandle, submitted) != 1 {
+		return ErrUserHandle
+	}
+	return nil
 }

@@ -82,7 +82,11 @@ func (m *Memory) GetByID(id string) (*Credential, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	return c, nil
+	copy := *c
+	copy.PublicKey = append([]byte(nil), c.PublicKey...)
+	copy.Transports = append([]string(nil), c.Transports...)
+	copy.UserHandle = append([]byte(nil), c.UserHandle...)
+	return &copy, nil
 }
 
 // AdvanceCounter records a new signature counter for the credential.

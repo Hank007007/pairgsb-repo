@@ -43,14 +43,16 @@ var (
 type entry struct {
 	value   string
 	purpose Purpose
-	issued  int64 // Unix seconds
+	issued  time.Time
 }
+
+type challengeSet map[Purpose][]*entry
 
 // Store holds issued challenges. The zero value is not usable; construct one
 // with NewStore.
 type Store struct {
 	mu      sync.Mutex
-	entries map[string]*entry
+	entries map[string]challengeSet
 
 	// Now supplies the current time. When nil, time.Now is used.
 	Now func() time.Time
@@ -61,7 +63,7 @@ type Store struct {
 
 // NewStore returns an empty challenge store.
 func NewStore() *Store {
-	return &Store{entries: make(map[string]*entry)}
+	return &Store{entries: make(map[string]challengeSet)}
 }
 
 func (s *Store) now() time.Time {
@@ -92,13 +94,18 @@ func (s *Store) Issue(userID string, purpose Purpose) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.entries == nil {
-		s.entries = make(map[string]*entry)
+		s.entries = make(map[string]challengeSet)
 	}
-	s.entries[userID] = &entry{
+	set, ok := s.entries[userID]
+	if !ok {
+		set = make(challengeSet)
+		s.entries[userID] = set
+	}
+	set[purpose] = append(set[purpose], &entry{
 		value:   value,
 		purpose: purpose,
-		issued:  s.now().Unix(),
-	}
+		issued:  s.now(),
+	})
 	return value, nil
 }
 
@@ -109,38 +116,52 @@ func (s *Store) Issue(userID string, purpose Purpose) (string, error) {
 // verify error, if any.
 func (s *Store) Consume(userID string, purpose Purpose, value string, verify func() error) error {
 	s.mu.Lock()
-	e, ok := s.entries[userID]
+	defer s.mu.Unlock()
+
+	set, ok := s.entries[userID]
 	if !ok {
-		s.mu.Unlock()
 		return ErrNotFound
 	}
-	if e.purpose != purpose {
-		s.mu.Unlock()
+	entries, ok := set[purpose]
+	if !ok || len(entries) == 0 {
 		return ErrPurpose
 	}
-	if subtle.ConstantTimeCompare([]byte(e.value), []byte(value)) != 1 {
-		s.mu.Unlock()
+	var e *entry
+	index := -1
+	for i, candidate := range entries {
+		if subtle.ConstantTimeCompare([]byte(candidate.value), []byte(value)) == 1 {
+			e = candidate
+			index = i
+			break
+		}
+	}
+	if e == nil {
 		return ErrMismatch
 	}
 	if s.expired(e) {
-		s.mu.Unlock()
+		set[purpose] = append(entries[:index], entries[index+1:]...)
+		s.cleanup(set, userID, purpose)
 		return ErrExpired
 	}
-	s.mu.Unlock()
 
+	verifyErr := error(nil)
 	if verify != nil {
-		if err := verify(); err != nil {
-			return err
-		}
+		verifyErr = verify()
 	}
+	set[purpose] = append(entries[:index], entries[index+1:]...)
+	s.cleanup(set, userID, purpose)
+	return verifyErr
+}
 
-	s.mu.Lock()
-	delete(s.entries, userID)
-	s.mu.Unlock()
-	return nil
+func (s *Store) cleanup(set challengeSet, userID string, purpose Purpose) {
+	if len(set[purpose]) == 0 {
+		delete(set, purpose)
+	}
+	if len(set) == 0 {
+		delete(s.entries, userID)
+	}
 }
 
 func (s *Store) expired(e *entry) bool {
-	age := time.Duration(s.now().Unix() - e.issued)
-	return age > ChallengeTTL
+	return s.now().Sub(e.issued) > ChallengeTTL
 }

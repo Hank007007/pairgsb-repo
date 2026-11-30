@@ -3,7 +3,7 @@ package webauthn
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
+	"net/url"
 )
 
 // Ceremony identifies the kind of WebAuthn ceremony being performed.
@@ -44,23 +44,60 @@ func CheckClientData(cd *ClientData, ceremony Ceremony, allowedOrigins []string)
 	if cd == nil {
 		return fmt.Errorf("%w: nil clientData", ErrClientData)
 	}
-	if cd.Type == "" {
-		return fmt.Errorf("%w: empty type", ErrClientData)
-	}
-
-	allowed := false
-	for _, origin := range allowedOrigins {
-		if strings.HasPrefix(cd.Origin, origin) {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
-		return ErrOrigin
-	}
-
 	if ceremony != CeremonyRegister && ceremony != CeremonyAssertion {
 		return fmt.Errorf("%w: unknown ceremony", ErrClientData)
 	}
-	return nil
+
+	wantType := ""
+	switch ceremony {
+	case CeremonyRegister:
+		wantType = "webauthn.create"
+	case CeremonyAssertion:
+		wantType = "webauthn.get"
+	}
+	if cd.Type != wantType {
+		return fmt.Errorf("%w: got type %q, want %q", ErrClientDataType, cd.Type, wantType)
+	}
+
+	actual, err := parseOrigin(cd.Origin)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrOrigin, err)
+	}
+	for _, allowed := range allowedOrigins {
+		want, err := parseOrigin(allowed)
+		if err != nil {
+			continue
+		}
+		if originEqual(actual, want) {
+			return nil
+		}
+	}
+	return ErrOrigin
+}
+
+type originParts struct {
+	scheme string
+	host   string
+	port   string
+}
+
+func parseOrigin(raw string) (originParts, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" || u.Hostname() == "" {
+		return originParts{}, fmt.Errorf("origin %q is not a valid URL", raw)
+	}
+	port := u.Port()
+	if port == "" {
+		switch u.Scheme {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
+	}
+	return originParts{scheme: u.Scheme, host: u.Hostname(), port: port}, nil
+}
+
+func originEqual(a, b originParts) bool {
+	return a.scheme == b.scheme && a.host == b.host && a.port == b.port
 }

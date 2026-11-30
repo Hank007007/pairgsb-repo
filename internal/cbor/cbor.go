@@ -36,6 +36,13 @@ func Unmarshal(data []byte) (any, error) {
 	return v, nil
 }
 
+// UnmarshalPrefix decodes exactly one CBOR item from data and returns it
+// together with the unconsumed trailing bytes. It lets callers locate the
+// boundary of the first item in a concatenated CBOR byte string.
+func UnmarshalPrefix(data []byte) (any, []byte, error) {
+	return decodeItem(data, 0)
+}
+
 func decodeItem(data []byte, depth int) (any, []byte, error) {
 	if depth > maxDepth {
 		return nil, nil, fmt.Errorf("%w: nesting too deep", ErrMalformed)

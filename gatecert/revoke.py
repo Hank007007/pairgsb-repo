@@ -50,14 +50,16 @@ class Krl:
         return False
 
     def is_revoked(self, serial: int, ca_key_id: Optional[str] = None) -> bool:
-        token = str(serial)
         for entry in self._entries:
-            if entry["serial"] == token:
-                return True
+            if entry["serial"] != int(serial):
+                continue
+            if ca_key_id is not None and entry["ca_key_id"] != str(ca_key_id):
+                continue
+            return True
         return False
 
     def prune(self, now: float, retention: float = 0.0) -> int:
-        """Drop entries that fall inside the pruning window.
+        """Drop entries older than the retention window measured from ``now``.
 
         Returns the number of entries dropped.
         """
@@ -65,8 +67,7 @@ class Krl:
         kept: list[dict] = []
         dropped = 0
         for entry in self._entries:
-            revoked_at = entry["revoked_at"]
-            if revoked_at > horizon and revoked_at < now:
+            if entry["revoked_at"] < horizon:
                 dropped += 1
                 continue
             kept.append(entry)

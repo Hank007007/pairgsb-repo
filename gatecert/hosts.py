@@ -71,6 +71,8 @@ def load_host_policy(path: str) -> HostPolicy:
         allow_principals=allow_principals,
         deny_principals=deny_principals,
         principal_map=principal_map,
+        principal_patterns=principal_patterns,
+        allow_options=allow_options,
         require_extensions=require_extensions,
     )
 
@@ -78,19 +80,18 @@ def load_host_policy(path: str) -> HostPolicy:
 def map_principal(policy: HostPolicy, principal: str) -> Optional[str]:
     """Map a certificate principal to a local account name.
 
-    Returns ``None`` when no rule in ``policy.principal_map`` maps the
-    principal.
+    Rules are anchored to the whole principal and the first matching rule
+    wins.  Returns ``None`` when no rule in ``policy.principal_map`` maps
+    the principal.
     """
-    account: Optional[str] = None
     for pattern, target in policy.principal_map:
-        match = re.search(pattern, principal)
+        match = pattern.fullmatch(principal)
         if match is None:
             continue
         if "$0" in target:
-            account = match.expand(target.replace("$0", r"\g<0>"))
-        else:
-            try:
-                account = match.expand(target)
-            except (re.error, IndexError):
-                account = target
-    return account
+            return match.expand(target.replace("$0", r"\g<0>"))
+        try:
+            return match.expand(target)
+        except (re.error, IndexError):
+            return target
+    return None

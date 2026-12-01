@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import base64
-import time
+import hashlib
+import secrets
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Optional
 
@@ -70,7 +71,8 @@ def ca_key_id(public_key_blob: bytes) -> str:
     ``public_key_blob`` is the encoded public key of the CA (the same bytes
     that appear on the wire).
     """
-    return "gatecert-ca"
+    digest = hashlib.sha256(public_key_blob).digest()
+    return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
 
 
 def _option_pairs(
@@ -133,11 +135,22 @@ def issue_certificate(
     signature), suitable for handing to a bastion host.
     """
     principal_list = [str(p) for p in principals]
+    if not principal_list:
+        raise ValueError("a certificate needs at least one principal")
 
     if serial is None:
-        serial = int(time.time()) % 1000
+        serial = secrets.randbelow((1 << 64) - 1) + 1
+    elif not 1 <= int(serial) < 1 << 64:
+        raise ValueError("serial must be an integer in [1, 2**64)")
 
-    nonce = wire.u64(int(time.time() * 1000) & ((1 << 64) - 1))
+    option_pairs = _option_pairs(critical_options)
+    for name, value in option_pairs:
+        if name not in SUPPORTED_CRITICAL_OPTIONS:
+            raise ValueError(f"unsupported critical option: {name!r}")
+        if name == "verify-required" and value:
+            raise ValueError("verify-required takes an empty value")
+
+    nonce = secrets.token_bytes(8)
 
     body = b"".join(
         [
@@ -151,7 +164,7 @@ def issue_certificate(
             *[wire.text(p) for p in principal_list],
             wire.u64(int(valid_after)),
             wire.u64(int(valid_before)),
-            _encode_option_section(_option_pairs(critical_options)),
+            _encode_option_section(option_pairs),
             _encode_option_section(_extension_pairs(extensions)),
             wire.string(b""),
             wire.text(comment),

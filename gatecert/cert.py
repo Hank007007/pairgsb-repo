@@ -30,7 +30,7 @@ class Certificate:
 
 
 def _decode_timestamp(raw: int) -> datetime.datetime:
-    return datetime.datetime.fromtimestamp(raw)
+    return datetime.datetime.fromtimestamp(raw, datetime.timezone.utc)
 
 
 def parse_certificate(blob: bytes) -> Certificate:
@@ -50,6 +50,8 @@ def parse_certificate(blob: bytes) -> Certificate:
     reader.read_bytes()  # embedded public key
     serial = reader.read_u64()
     cert_type = reader.read_u32()
+    if cert_type != wire.USER_CERT:
+        raise wire.WireError(f"not a user certificate: type {cert_type}")
     key_id = reader.read_text()
     principals = reader.read_string_list()
     valid_after = _decode_timestamp(reader.read_u64())
@@ -60,7 +62,7 @@ def parse_certificate(blob: bytes) -> Certificate:
     for _ in range(option_count):
         name = reader.read_text()
         value = reader.read_bytes()
-        options[f"{name}={value.decode('utf-8', 'replace')}"] = value
+        options[name] = value
 
     extension_count = reader.read_u32()
     extensions: dict[str, bytes] = {}
@@ -98,6 +100,8 @@ def verify_ca_signature(
     ``allowed_cas`` holds the encoded public key blobs of the CAs the host
     trusts.  Returns ``True`` when the certificate carries a valid signature.
     """
+    if certificate.signer_key not in list(allowed_cas):
+        return False
     try:
         key = wire.decode_ed25519_public_key(certificate.signer_key)
         key.verify(certificate.signature, certificate.body)

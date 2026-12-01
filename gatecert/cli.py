@@ -96,17 +96,21 @@ def _parse_pairs(values: Sequence[str]) -> dict[str, str]:
 
 def cmd_issue(args: argparse.Namespace) -> int:
     ca = _load_ca(args.ca_key, args.ca_name)
-    blob = issue_certificate(
-        ca,
-        args.key_id,
-        args.principal,
-        args.valid_after,
-        args.valid_before,
-        serial=args.serial,
-        critical_options=_parse_pairs(args.option),
-        extensions=args.extension,
-        comment=args.comment,
-    )
+    try:
+        blob = issue_certificate(
+            ca,
+            args.key_id,
+            args.principal,
+            args.valid_after,
+            args.valid_before,
+            serial=args.serial,
+            critical_options=_parse_pairs(args.option),
+            extensions=args.extension,
+            comment=args.comment,
+        )
+    except ValueError as exc:
+        sys.stderr.write(f"gatecert: cannot issue certificate: {exc}\n")
+        return EXIT_USAGE
     encoded = base64.b64encode(blob).decode("ascii")
     if args.out == "-":
         sys.stdout.write(encoded + "\n")

@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
+import hmac
 import os
 
+from .errors import PepperMissing
 from .records import PasswordRecord
 
 
 SALT_BYTES = 16
-
-
-def _b64(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+DUMMY_PASSWORD = "hashmigrate-dummy-password"
+DUMMY_SALT = b"hashmigrate-dummy-salt"
 
 
 def digest_material(password: str, pepper: bytes) -> bytes:
@@ -64,8 +63,8 @@ def _digest_for(record: PasswordRecord, password: str, pepper: bytes) -> bytes:
 
 def hash_password(password: str, config) -> PasswordRecord:
     """Produce a fresh record for ``password`` under the current policy."""
-    salt = os.urandom(8)
-    pepper = config.peppers[-1]
+    salt = os.urandom(SALT_BYTES)
+    pepper = config.active_pepper()
     record = PasswordRecord(
         scheme=config.scheme,
         salt=salt,
@@ -73,7 +72,7 @@ def hash_password(password: str, config) -> PasswordRecord:
         n=config.scrypt_n,
         r=config.scrypt_r,
         p=config.scrypt_p,
-        pv=len(config.peppers) - 1,
+        pv=config.active,
     )
     return PasswordRecord(
         scheme=record.scheme,
@@ -88,6 +87,22 @@ def hash_password(password: str, config) -> PasswordRecord:
 
 def check_password(record: PasswordRecord, password: str, config) -> bool:
     """Return whether ``password`` matches the stored ``record``."""
-    pepper = config.peppers[0]
+    if record.pv < 0 or record.pv >= len(config.peppers):
+        raise PepperMissing(f"pepper version {record.pv} is not in the ring")
+    pepper = config.peppers[record.pv]
     expected = _digest_for(record, password, pepper)
-    return _b64(expected) == _b64(record.digest)
+    return hmac.compare_digest(expected, record.digest)
+
+
+def dummy_hash(config) -> bytes:
+    """Run one same-cost hash over fixed inputs for timing equalization."""
+    record = PasswordRecord(
+        scheme=config.scheme,
+        salt=DUMMY_SALT,
+        digest=b"",
+        n=config.scrypt_n,
+        r=config.scrypt_r,
+        p=config.scrypt_p,
+        pv=config.active,
+    )
+    return _digest_for(record, DUMMY_PASSWORD, config.active_pepper())

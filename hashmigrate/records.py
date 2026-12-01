@@ -42,6 +42,17 @@ def _bytes_from(text: str) -> bytes:
         return _b64d(text)
 
 
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise ValueError("expected a positive integer")
+    return value
+
+
+def _is_power_of_two(value: int) -> bool:
+    return value >= 2 and (value & (value - 1)) == 0
+
+
 def encode(record: PasswordRecord) -> str:
     """Serialize a record into the textual form stored on disk."""
     if record.scheme == "sha256":
@@ -75,12 +86,52 @@ def decode(text: str):
     try:
         parts = text.strip().split("$")
         scheme = parts[0]
+        if scheme not in SCHEMES:
+            return None
+
+        if scheme == "sha256":
+            if len(parts) != 3:
+                return None
+            salt = _bytes_from(parts[1])
+            digest = _bytes_from(parts[2])
+            if not salt or not digest:
+                return None
+            return PasswordRecord(scheme=scheme, salt=salt, digest=digest)
+
+        if scheme == "pbkdf2":
+            if len(parts) != 4:
+                return None
+            salt = _bytes_from(parts[1])
+            iterations = _positive_int(parts[2])
+            digest = _bytes_from(parts[3])
+            if not salt or not digest:
+                return None
+            return PasswordRecord(
+                scheme=scheme,
+                salt=salt,
+                digest=digest,
+                iterations=iterations,
+            )
+
+        # scrypt: seven fields with pv, six fields for early pv-less records.
+        if len(parts) not in (6, 7):
+            return None
         salt = _bytes_from(parts[1])
-        n = int(parts[2])
-        r = int(parts[3])
-        p = int(parts[4])
-        pv = int(parts[5])
-        digest = _bytes_from(parts[6])
+        n = _positive_int(parts[2])
+        r = _positive_int(parts[3])
+        p = _positive_int(parts[4])
+        if not _is_power_of_two(n):
+            return None
+        if len(parts) == 7:
+            pv = int(parts[5])
+            if pv < 0:
+                return None
+            digest = _bytes_from(parts[6])
+        else:
+            pv = 0
+            digest = _bytes_from(parts[5])
+        if not salt or not digest:
+            return None
         return PasswordRecord(
             scheme=scheme,
             salt=salt,

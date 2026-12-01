@@ -47,6 +47,9 @@ def scrypt_record(password, salt, pepper, n, r, p, pv):
     )
 
 
+CLEO_SALT = os.urandom(16)
+
+
 USERS = [
     # username, password, encoded-record
     ("ada", "ada-legacy-pass", encode(sha256_record("ada-legacy-pass", os.urandom(16), PEPPERS[0]))),
@@ -58,7 +61,7 @@ USERS = [
         "$".join(
             [
                 "scrypt",
-                b64(os.urandom(16)),
+                b64(CLEO_SALT),
                 "4096",
                 "8",
                 "1",
@@ -66,7 +69,7 @@ USERS = [
                     compute_digest(
                         "scrypt",
                         "cleo-early-pass",
-                        b"",
+                        CLEO_SALT,
                         PEPPERS[0],
                         n=4096,
                         r=8,

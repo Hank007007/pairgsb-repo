@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import replace
+import tempfile
 from typing import Dict, Iterator, Optional, Tuple
 
 from .records import PasswordRecord, decode, encode
@@ -48,14 +48,24 @@ class CredentialStore:
         return self._cache.get(username)
 
     def save(self, username: str, record: PasswordRecord) -> None:
-        previous = self._cache.get(username)
-        if previous is not None:
-            old = decode(previous)
-            if old is not None:
-                record = replace(record, salt=old.salt)
         encoded = encode(record)
         contents = dict(self._cache)
         contents[username] = encoded
-        with open(self.path, "w", encoding="utf-8") as handle:
-            for name in sorted(contents):
-                handle.write(f"{name}:{contents[name]}\n")
+        directory = os.path.dirname(os.path.abspath(self.path))
+        fd, tmp_path = tempfile.mkstemp(
+            prefix=".records-", suffix=".tmp", dir=directory
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                for name in sorted(contents):
+                    handle.write(f"{name}:{contents[name]}\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_path, self.path)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except FileNotFoundError:
+                pass
+            raise
+        self._cache = contents

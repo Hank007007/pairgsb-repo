@@ -33,8 +33,11 @@ def meets_floor(record: PasswordRecord) -> bool:
 
 def needs_rehash(record: PasswordRecord, config) -> bool:
     """Return whether ``record`` should be re-signed under the current policy."""
-    current_scheme = getattr(config, "scheme", "scrypt")
-    if record.scheme != current_scheme:
+    if record.scheme != getattr(config, "scheme", "scrypt"):
+        return True
+    if not meets_floor(record):
+        return True
+    if record.pv != getattr(config, "active", 0):
         return True
     return False
 

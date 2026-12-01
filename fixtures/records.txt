@@ -1,6 +1,6 @@
 # demo credential store: username:encoded-record
-ada:sha256$WwegKZ6kfrV5mxXQ3z4XUQ$_sI8GThb99fEODkdUfi4wsRvJqOWN5scJ6ems8abYE4
-bob:pbkdf2$HFST6-GwDAAICya2wIS0Rg$120000$yT59-XHGEObiW5mbt-7bC1R_KQ5GrJhkG93kijJvrcc
-cleo:scrypt$ork0uGYnUSzZUOEJRgCBbQ$4096$8$1$8l1cjVzpy2mUcP7ZeTzG571T9TDCI747O9ENrdKCfgI
-dave:scrypt$1MLbYV--C-ZIADTDoLNYAg$4096$8$1$0$FvDszb_vzuvHEDL5amcCadPyuVc9EzpdEYTCu5jVMIg
-erin:scrypt$L0tzOPE3LRQl8Icp-HvU9A$16384$8$1$1$GVLaoOzMs9FeWrpFkvilBztaBCQ2wnmp1Ie_NheE29k
+ada:sha256$1IYpTxgnDDc8kb6e1VavJQ$TRWiYDB5gh9UI0EC4BwzzilMF6DZ3YRsp9o0pmH2Fh4
+bob:pbkdf2$W0T39bmEo7jReHuyj-B_SA$120000$HxMypHBBTd_QsmEjKbWcUYI0dLV6kaSVsByUbJvprUU
+cleo:scrypt$S1g0LAcZ6CJZ6yrbsz8GPQ$4096$8$1$HiDUHkqrUsnfrAc25o0eLh6zkFqYYRYWdQTeXOKotks
+dave:scrypt$cMLRFZJQ_CnbefkRXPWAxw$4096$8$1$0$Q4jW58sE_JEUVhn9WiY0HFPf10lvWI50JBO5k_a_XyM
+erin:scrypt$V4_dEBUlsPB1sIo6gtVJ-w$16384$8$1$1$DNgQbDWORE7F9DNUOJkB1rSUK26IymzV45SP8198n18

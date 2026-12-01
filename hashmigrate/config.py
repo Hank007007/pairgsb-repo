@@ -31,9 +31,15 @@ class Config:
                 encoded.append(item)
             else:
                 encoded.append(str(item).encode("utf-8"))
+        ring = tuple(encoded)
+        active = int(data.get("active", 0))
+        if not ring:
+            raise ValueError("pepper ring must contain at least one pepper")
+        if not 0 <= active < len(ring):
+            raise ValueError("active pepper index is outside the pepper ring")
         return cls(
-            peppers=tuple(encoded),
-            active=int(data.get("active", 0)),
+            peppers=ring,
+            active=active,
             scheme=str(data.get("scheme", "scrypt")),
             scrypt_n=int(data.get("scrypt_n", 16384)),
             scrypt_r=int(data.get("scrypt_r", 8)),

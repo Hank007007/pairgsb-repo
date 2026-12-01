@@ -466,6 +466,21 @@ def _global(machine):
     machine.stack.push(resolve_global(module, name))
 
 
+@opcode("STACK_GLOBAL")
+def _stack_global(machine):
+    """Reconstruct a global from module and member names on the stack.
+
+    Protocol 4+ encodes the same reference with two stack strings instead
+    of inline lines.  The assembled dotted name is checked against the
+    allowlist at the moment the reference is used, so this path reaches
+    the same decision as :data:`GLOBAL` (policy sections 5.3 and 8).
+    """
+    name = machine.as_text(machine.stack.pop(), "global name").strip()
+    module = machine.as_text(machine.stack.pop(), "module name").strip()
+    require_target(machine, policy_target((module, name)))
+    machine.stack.push(resolve_global(module, name))
+
+
 @opcode("REDUCE")
 def _reduce(machine):
     args = machine.stack.pop()
@@ -515,10 +530,10 @@ def _obj(machine):
 def _inst(machine):
     module = machine.as_text(machine.reader.read_line(), "module name").strip()
     name = machine.as_text(machine.reader.read_line(), "class name").strip()
-    obj = resolve_global(module, name)
     target = "%s.%s" % (normalize_module(module), name)
     if not is_allowed(target, machine.allowlist.entries):
         raise PolicyError("global reference is not on the allowlist")
+    obj = resolve_global(module, name)
     args = machine.stack.pop_mark()
     machine.stack.push(obj(*args))
 
@@ -542,8 +557,16 @@ def apply_state(obj, state):
 
 @opcode("BUILD")
 def _build(machine):
+    """Apply stream state to the object on top of the stack.
+
+    The receiving object is a reconstructed value about to be used, so
+    its policy target is checked here as well -- including when it was
+    fetched back from the memo (policy section 5.3).
+    """
     state = machine.stack.pop()
     target = machine.stack.top()
+    target_class = target if isinstance(target, type) else type(target)
+    require_target(machine, policy_target(target_class))
     apply_state(target, state)
 
 

@@ -101,10 +101,31 @@ def is_allowed(target, entries):
     """Return ``True`` when ``target`` is covered by ``entries``.
 
     ``target`` is the dotted name produced by :func:`policy_target`.
+
+    The two entry shapes from the configuration are handled differently
+    (see ``docs/pickle-policy.md`` sections 2.1 and 2.4):
+
+    * an exact entry (no trailing ``*``) matches exactly one dotted
+      name, so ``datetime.date`` does not cover ``datetime.datetime``;
+    * a namespace entry ending in ``.*`` covers ``prefix`` followed by
+      exactly one component: ``x.Thing`` is covered, ``x.sub.Thing``
+      is not.  Matching is component-wise, never a raw character prefix.
     """
     if not isinstance(target, str):
         raise PolicyError("policy target must be text")
     for entry in entries:
-        if target.startswith(entry.rstrip("*")):
+        if not isinstance(entry, str):
+            continue
+        entry = entry.strip()
+        if not entry:
+            continue
+        if entry.endswith(".*"):
+            prefix = entry[:-1]
+            if not target.startswith(prefix):
+                continue
+            remainder = target[len(prefix):]
+            if remainder and "." not in remainder:
+                return True
+        elif target == entry:
             return True
     return False

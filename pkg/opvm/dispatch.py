@@ -1,13 +1,12 @@
 """Dispatch table and the machine that walks an opcode stream.
 
-The table is seeded from :data:`pkg.opvm.opcodes.REGISTRY`, which is filled
-in as a side effect of importing the handler module.  A few entries are bound
-here instead, because they need the reader or the stack in a shape the
-registry handlers do not assume.
+The table is built from :data:`pkg.opvm.opcodes.REGISTRY`, which is filled
+in as a side effect of importing the handler module.  Every handler that
+can turn a stream value into an invoked or instantiated object applies
+the allowlist check at the point of use inside ``pkg.opvm.opcodes``.
 """
 
-from ..errors import OpcodeError, PolicyError
-from ..policy import resolve_global
+from ..errors import OpcodeError, PolicyError, RegistryLookupError
 from .opcodes import REGISTRY, name_for_byte
 from .stack import Memo, Reader, Stack
 
@@ -40,7 +39,7 @@ class Machine:
 
     def load_persistent(self, pid):
         if self._persistent_load is None:
-            return pid
+            raise RegistryLookupError(pid)
         return self._persistent_load(pid)
 
     @property
@@ -71,35 +70,4 @@ class Machine:
         return self.result
 
 
-def _op_stack_global(machine):
-    """Reconstruct a global from a module name and a member name that are
-    already on the stack."""
-    name = machine.as_text(machine.stack.pop(), "global name")
-    module = machine.as_text(machine.stack.pop(), "module name")
-    machine.stack.push(resolve_global(module, name))
-
-
-def _op_reduce_legacy(machine):
-    args = machine.stack.pop()
-    func = machine.stack.pop()
-    if not isinstance(args, tuple):
-        raise OpcodeError("REDUCE arguments are not a tuple", machine.reader.pos)
-    machine.stack.push(func(*args))
-
-
-def _op_newobj_legacy(machine):
-    args = machine.stack.pop()
-    cls = machine.stack.pop()
-    if not isinstance(args, tuple):
-        raise OpcodeError("NEWOBJ arguments are not a tuple", machine.reader.pos)
-    machine.stack.push(cls.__new__(cls, *args))
-
-
 TABLE = dict(REGISTRY)
-TABLE.update(
-    {
-        "STACK_GLOBAL": _op_stack_global,
-        "REDUCE": _op_reduce_legacy,
-        "NEWOBJ": _op_newobj_legacy,
-    }
-)

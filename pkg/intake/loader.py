@@ -7,7 +7,7 @@ allowlist configuration.
 
 import os
 
-from ..errors import PolicyError
+from ..errors import PolicyError, RegistryLookupError
 from ..opvm.dispatch import Machine
 from ..policy.allowlist import Allowlist
 
@@ -81,16 +81,18 @@ def _read_config(path):
 
 
 def _normalize_entries(raw_entries):
-    """Normalise raw allowlist strings from the config file.
+    """Return allowlist entries exactly as spelled in the config file.
 
-    Namespace entries (``module.*``) are reduced to the prefix that
-    :func:`pkg.policy.allowlist.is_allowed` matches against.
+    Exact names and namespace entries (``module.*``) are kept verbatim:
+    the trailing ``*`` is the only signal that an entry is a namespace
+    entry and the matcher in :mod:`pkg.policy.allowlist` implements the
+    direct-members-only rule from ``docs/pickle-policy.md`` section 2.4.
+    Rewriting a namespace entry into a bare prefix would lose that
+    distinction (policy section 2.1).
     """
     result = []
     for item in raw_entries:
         text = str(item).strip()
-        if text.endswith("*"):
-            text = text.rstrip("*")
         result.append(text)
     return result
 
@@ -123,11 +125,17 @@ def load_settings(path=None):
 
 
 def persistent_load(settings, pid):
-    """Map a persistent id onto the object registered for it."""
+    """Map a persistent id onto the object registered for it.
+
+    An id absent from the ``persistent`` mapping is fatal: the whole blob
+    is refused with :class:`~pkg.errors.RegistryLookupError` instead of
+    substituting the id string and continuing (policy section 7.2).
+    The id is kept on the exception instance, never in its message.
+    """
     try:
         return settings.persistent[pid]
     except KeyError:
-        return pid
+        raise RegistryLookupError(pid) from None
 
 
 def _build_machine(settings):

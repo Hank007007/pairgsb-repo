@@ -27,7 +27,7 @@ func Tokenize(src string) []Token {
 				if ok {
 					toks = append(toks, t)
 					i = next
-					if t.Kind == StartTag && rawTextElements[strings.ToLower(t.Name)] {
+					if t.Kind == StartTag && !t.SelfClosing && rawTextElements[strings.ToLower(t.Name)] {
 						body, after := readRawText(src, i, t.Name)
 						toks = append(toks, Token{Kind: RawText, Name: t.Name, Text: body})
 						i = after
@@ -67,14 +67,26 @@ func readRawText(src string, i int, name string) (string, int) {
 	for i < len(src) {
 		if src[i] == '<' && i+1 < len(src) && src[i+1] == '/' {
 			j := i + 2
+			candidateStart := j
 			for j < len(src) && isASCIIAlpha(src[j]) {
 				j++
 			}
-			if j < len(src) && src[j] == '>' {
-				candidate := src[i+2 : j]
-				if candidate == name {
+			if j > candidateStart {
+				candidate := src[candidateStart:j]
+				afterName := j
+				for j < len(src) && isASCIISpace(src[j]) {
+					j++
+				}
+				if j < len(src) && src[j] == '/' {
+					j++
+					for j < len(src) && isASCIISpace(src[j]) {
+						j++
+					}
+				}
+				if j < len(src) && src[j] == '>' && asciiEqualFold(candidate, name) {
 					return src[start:i], j + 1
 				}
+				j = afterName
 			}
 		}
 		i++
@@ -89,7 +101,31 @@ func readComment(src string, i int) (string, int) {
 		if strings.HasPrefix(src[i:], "-->") {
 			return src[start:i], i + 3
 		}
+		if strings.HasPrefix(src[i:], "--!>") {
+			return src[start:i], i + 4
+		}
 		i++
 	}
 	return src[start:], len(src)
+}
+
+// asciiEqualFold reports whether a and b are equal under ASCII case
+// folding.
+func asciiEqualFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if toLowerASCII(a[i]) != toLowerASCII(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func toLowerASCII(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
 }

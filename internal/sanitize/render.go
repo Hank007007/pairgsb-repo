@@ -16,13 +16,13 @@ func Sanitize(src string) string {
 		case tok.Text:
 			writeText(&b, t.Text)
 		case tok.StartTag:
-			allowed, ok := allowedTags[normalizeName(t.Name)]
-			if !ok {
+			result := CheckStartTag(t)
+			if !result.Keep {
 				continue
 			}
-			writeStartTag(&b, t, allowed)
+			writeStartTag(&b, t, result.Attrs)
 		case tok.EndTag:
-			if _, ok := allowedTags[normalizeName(t.Name)]; !ok {
+			if !CheckEndTag(t).Keep {
 				continue
 			}
 			b.WriteString("</")
@@ -37,7 +37,18 @@ func Sanitize(src string) string {
 }
 
 func writeText(b *strings.Builder, s string) {
-	b.WriteString(s)
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '&':
+			b.WriteString("&amp;")
+		case '<':
+			b.WriteString("&lt;")
+		case '>':
+			b.WriteString("&gt;")
+		default:
+			b.WriteByte(s[i])
+		}
+	}
 }
 
 func writeComment(b *strings.Builder, body string) {
@@ -46,13 +57,10 @@ func writeComment(b *strings.Builder, body string) {
 	b.WriteString("-->")
 }
 
-func writeStartTag(b *strings.Builder, t tok.Token, allowed map[string]bool) {
+func writeStartTag(b *strings.Builder, t tok.Token, attrs []tok.Attr) {
 	b.WriteString("<")
 	b.WriteString(normalizeName(t.Name))
-	for _, a := range t.Attrs {
-		if !allowed[normalizeName(a.Name)] {
-			continue
-		}
+	for _, a := range attrs {
 		writeAttr(b, a)
 	}
 	if t.SelfClosing {
@@ -62,15 +70,10 @@ func writeStartTag(b *strings.Builder, t tok.Token, allowed map[string]bool) {
 }
 
 func writeAttr(b *strings.Builder, a tok.Attr) {
-	name := normalizeName(a.Name)
-	value := DecodeAttrValue(a.Value)
-	if urlAttrs[name] && strings.HasPrefix(a.Value, "javascript:") {
-		value = "#"
-	}
 	b.WriteString(" ")
-	b.WriteString(name)
+	b.WriteString(a.Name)
 	b.WriteString(`="`)
-	writeAttrValue(b, value)
+	writeAttrValue(b, a.Value)
 	b.WriteString(`"`)
 }
 

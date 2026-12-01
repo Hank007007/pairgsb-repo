@@ -79,24 +79,27 @@ func checkAttrs(attrs []tok.Attr, allowed map[string]bool) ([]tok.Attr, bool) {
 	for _, a := range attrs {
 		name := normalizeName(a.Name)
 		if seen[name] {
-			continue
+			// A repeated attribute name rejects the whole element: the
+			// tokenizer and the browser must not be free to pick
+			// different values (policy section 3.6).
+			return nil, false
 		}
 		seen[name] = true
+		decoded := DecodeAttrValue(a.Value)
 		if !allowed[name] {
 			continue
 		}
-		value := a.Value
-		if urlAttrs[name] && !urlAllowed(value) {
+		if urlAttrs[name] && !urlAllowed(decoded) {
 			return nil, false
 		}
-		out = append(out, tok.Attr{Name: name, Value: value})
+		out = append(out, tok.Attr{Name: name, Value: decoded})
 	}
 	return out, true
 }
 
 // urlAllowed reports whether a link value may be emitted.
 func urlAllowed(value string) bool {
-	scheme, ok := schemeOf(value)
+	scheme, ok := schemeOf(normalizeURLValue(value))
 	if !ok {
 		// A value without a scheme is a relative reference.
 		return true
@@ -104,8 +107,22 @@ func urlAllowed(value string) bool {
 	return allowedSchemes[scheme]
 }
 
-// schemeOf extracts the scheme of a link value. It reports false when the
-// value does not begin with a scheme.
+// normalizeURLValue puts a link value into the form a browser acts on
+// (policy section 3.5): control characters below U+0020 are removed and
+// leading whitespace is trimmed. Character references are resolved by the
+// caller before this runs.
+func normalizeURLValue(value string) string {
+	filtered := make([]byte, 0, len(value))
+	for i := 0; i < len(value); i++ {
+		if value[i] >= 0x20 {
+			filtered = append(filtered, value[i])
+		}
+	}
+	return strings.TrimLeft(string(filtered), " \t\n\r\f")
+}
+
+// schemeOf extracts the scheme of a normalized link value. It reports false
+// when the value does not begin with a scheme.
 func schemeOf(value string) (string, bool) {
 	i := 0
 	for i < len(value) && isSchemeByte(value[i]) {
@@ -114,7 +131,7 @@ func schemeOf(value string) (string, bool) {
 	if i == 0 || i >= len(value) || value[i] != ':' {
 		return "", false
 	}
-	return value[:i], true
+	return normalizeName(value[:i]), true
 }
 
 // DecodeAttrValue resolves the character references in an attribute value.

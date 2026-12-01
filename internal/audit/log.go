@@ -13,7 +13,6 @@ type Entry struct {
 	Reason string
 	ReqID  string
 	Time   time.Time
-	Detail string
 }
 
 // Log is an append-only in-memory audit sink.
@@ -27,9 +26,10 @@ func New() *Log {
 	return &Log{}
 }
 
-// Record appends one entry to the log. detail carries free-form context
-// supplied by the caller and is stored alongside the entry.
-func (l *Log) Record(tenant, env, id, reason, reqID string, now time.Time, detail string) {
+// Record appends one entry to the log. The entry is a fixed, typed record
+// (docs/audit.md 搂5.2/搂5.3): it carries no field that could hold the
+// presented key, its secret, a digest or pepper material.
+func (l *Log) Record(tenant, env, id, reason, reqID string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.entries = append(l.entries, Entry{
@@ -39,7 +39,6 @@ func (l *Log) Record(tenant, env, id, reason, reqID string, now time.Time, detai
 		Reason: reason,
 		ReqID:  reqID,
 		Time:   now,
-		Detail: detail,
 	})
 }
 

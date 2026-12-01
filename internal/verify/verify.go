@@ -63,11 +63,11 @@ func (v *Verifier) now() time.Time {
 	return time.Now()
 }
 
-func (v *Verifier) record(tenant, env, id, reason, reqID, detail string) {
+func (v *Verifier) record(tenant, env, id, reason, reqID string) {
 	if v.Audit == nil {
 		return
 	}
-	v.Audit.Record(tenant, env, id, reason, reqID, v.now(), detail)
+	v.Audit.Record(tenant, env, id, reason, reqID, v.now())
 }
 
 // expired reports whether the record is past its expiry or grace window.
@@ -85,35 +85,33 @@ func expired(rec store.Record, now time.Time) bool {
 func (v *Verifier) Verify(presented string, needed []string, reqID string) (Result, error) {
 	k, err := apikey.Parse(presented)
 	if err != nil {
-		v.record("", "", "", ReasonMalformed, reqID, presented)
-		return Result{Reason: ReasonMalformed}, ErrNotFound
+		v.record("", "", "", ReasonMalformed, reqID)
+		return Result{Reason: ReasonMalformed}, ErrMalformed
 	}
 
 	rec, ok := v.Index.Lookup(k.Env, k.ID)
 	if !ok {
-		v.record("", k.Env, k.ID, ReasonNotFound, reqID, presented)
+		v.record("", k.Env, k.ID, ReasonNotFound, reqID)
 		return Result{Env: k.Env, ID: k.ID, Reason: ReasonNotFound}, ErrNotFound
 	}
 
-	if !apikey.VerifyDigest(v.Peppers, rec.Digest, rec.PepperVersion, k) {
-		v.record(rec.Tenant, k.Env, k.ID, ReasonNotFound, reqID, presented)
-		return Result{Env: k.Env, ID: k.ID, Reason: ReasonNotFound}, ErrNotFound
-	}
-
-	if policy.Allows(rec.Scopes, rec.Wildcards, needed) {
-		v.record(rec.Tenant, k.Env, k.ID, ReasonAllow, reqID, "")
+	match, pepperPresent := apikey.VerifyDigest(v.Peppers, rec.Digest, rec.PepperVersion, k)
+	if !pepperPresent {
+		v.record(rec.Tenant, k.Env, k.ID, ReasonPepperGone, reqID)
 		return Result{
-			Allowed: true,
-			Reason:  ReasonAllow,
-			Tenant:  rec.Tenant,
-			Env:     rec.Env,
-			ID:      rec.ID,
-			Scopes:  rec.Scopes,
-		}, nil
+			Tenant: rec.Tenant,
+			Env:    rec.Env,
+			ID:     rec.ID,
+			Reason: ReasonPepperGone,
+		}, ErrPepperGone
+	}
+	if !match {
+		v.record("", k.Env, k.ID, ReasonNotFound, reqID)
+		return Result{Env: k.Env, ID: k.ID, Reason: ReasonNotFound}, ErrNotFound
 	}
 
 	if rec.Revoked {
-		v.record(rec.Tenant, k.Env, k.ID, ReasonRevoked, reqID, presented)
+		v.record(rec.Tenant, k.Env, k.ID, ReasonRevoked, reqID)
 		return Result{
 			Tenant: rec.Tenant,
 			Env:    rec.Env,
@@ -123,7 +121,7 @@ func (v *Verifier) Verify(presented string, needed []string, reqID string) (Resu
 	}
 
 	if expired(rec, v.now()) {
-		v.record(rec.Tenant, k.Env, k.ID, ReasonExpired, reqID, presented)
+		v.record(rec.Tenant, k.Env, k.ID, ReasonExpired, reqID)
 		return Result{
 			Tenant: rec.Tenant,
 			Env:    rec.Env,
@@ -132,11 +130,23 @@ func (v *Verifier) Verify(presented string, needed []string, reqID string) (Resu
 		}, ErrExpired
 	}
 
-	v.record(rec.Tenant, k.Env, k.ID, ReasonScopeDenied, reqID, presented)
+	if !policy.Allows(rec.Scopes, rec.Wildcards, needed) {
+		v.record(rec.Tenant, k.Env, k.ID, ReasonScopeDenied, reqID)
+		return Result{
+			Tenant: rec.Tenant,
+			Env:    rec.Env,
+			ID:     rec.ID,
+			Reason: ReasonScopeDenied,
+		}, ErrScopeDenied
+	}
+
+	v.record(rec.Tenant, k.Env, k.ID, ReasonAllow, reqID)
 	return Result{
+		Allowed: true,
+		Reason:  ReasonAllow,
 		Tenant: rec.Tenant,
-		Env:    rec.Env,
-		ID:     rec.ID,
-		Reason: ReasonScopeDenied,
-	}, ErrScopeDenied
+		Env:     rec.Env,
+		ID:      rec.ID,
+		Scopes:  rec.Scopes,
+	}, nil
 }

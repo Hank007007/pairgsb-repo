@@ -8,7 +8,7 @@ import (
 
 // Pepper is one version of the HMAC key used to derive stored digests.
 //
-// Peppers are configured as a ring; see docs/rotation.md §4.5.
+// Peppers are configured as a ring; see docs/rotation.md, section 4.5.
 type Pepper struct {
 	Version int
 	Secret  []byte
@@ -61,29 +61,30 @@ func digestBound(pepper []byte, env, id, secret string) []byte {
 	return m.Sum(nil)
 }
 
-func leadPepper(ring PepperRing) (Pepper, bool) {
-	if len(ring.Peppers) == 0 {
-		return Pepper{}, false
-	}
-	return ring.Peppers[0], true
-}
-
 // Digest returns the hex encoded digest stored for a key, along with the
 // pepper version it was derived under.
 func Digest(ring PepperRing, k Key) (string, int) {
-	p, ok := leadPepper(ring)
+	p, ok := ring.ActivePepper()
 	if !ok {
 		return "", 0
 	}
 	return hex.EncodeToString(digestBare(p.Secret, k.Secret)), p.Version
 }
 
-// VerifyDigest reports whether the presented key matches the stored digest.
-func VerifyDigest(ring PepperRing, stored string, storedVersion int, k Key) bool {
-	p, ok := leadPepper(ring)
+// VerifyDigest recomputes the digest with the pepper version the record was
+// minted under (docs/verification.md, section 3.4). It returns whether the
+// ring still holds that pepper and, when it does, whether the recomputed
+// digest equals the stored one. A missing pepper is reported separately so
+// the verifier can return PepperGone rather than a credential failure.
+func VerifyDigest(ring PepperRing, stored string, storedVersion int, k Key) (match bool, pepperPresent bool) {
+	p, ok := ring.ByVersion(storedVersion)
 	if !ok {
-		return false
+		return false, false
 	}
-	got := hex.EncodeToString(digestBare(p.Secret, k.Secret))
-	return got == stored
+	want, err := hex.DecodeString(stored)
+	if err != nil {
+		return false, true
+	}
+	got := digestBare(p.Secret, k.Secret)
+	return hmac.Equal(got, want), true
 }

@@ -34,6 +34,10 @@ var ErrBadEnv = errors.New("mint: invalid env")
 // ErrBadGrace is returned when the requested grace window is out of bounds.
 var ErrBadGrace = errors.New("mint: invalid grace window")
 
+// ErrNoActivePepper is returned when the ring has no active pepper to mint
+// under.
+var ErrNoActivePepper = errors.New("mint: no active pepper")
+
 var envs = map[string]bool{"prod": true, "staging": true, "dev": true}
 
 var idEncoding = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
@@ -49,6 +53,9 @@ func Mint(ring apikey.PepperRing, req Request) (string, store.Record, error) {
 	}
 	if req.Grace < 0 || req.Grace > MaxGrace {
 		return "", store.Record{}, ErrBadGrace
+	}
+	if _, ok := ring.ActivePepper(); !ok {
+		return "", store.Record{}, ErrNoActivePepper
 	}
 
 	raw := make([]byte, 5)

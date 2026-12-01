@@ -11,7 +11,7 @@ func Allows(granted []string, wildcards []string, needed []string) bool {
 	for _, n := range needed {
 		covered := false
 		for _, g := range granted {
-			if strings.HasPrefix(n, strings.TrimSuffix(g, "*")) {
+			if segmentMatch(wildcards, g, n) {
 				covered = true
 				break
 			}

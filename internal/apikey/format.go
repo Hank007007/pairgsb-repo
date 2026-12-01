@@ -36,12 +36,45 @@ const (
 // fields are documented in docs/key-format.md §2.1.
 func Parse(s string) (Key, error) {
 	parts := strings.Split(s, "_")
-	if len(parts) < 4 || parts[0] != Prefix {
+	if len(parts) != 4 || parts[0] != Prefix {
 		return Key{}, ErrMalformed
 	}
-	return Key{
-		Env:    parts[1],
-		ID:     parts[2],
-		Secret: parts[3],
-	}, nil
+	env, id, secret := parts[1], parts[2], parts[3]
+	if !validEnv(env) || !validID(id) || !validSecret(secret) {
+		return Key{}, ErrMalformed
+	}
+	return Key{Env: env, ID: id, Secret: secret}, nil
+}
+
+func validEnv(env string) bool {
+	switch env {
+	case "prod", "staging", "dev":
+		return true
+	default:
+		return false
+	}
+}
+
+func validID(id string) bool {
+	if len(id) != IDLen {
+		return false
+	}
+	for _, b := range []byte(id) {
+		if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
+func validSecret(secret string) bool {
+	if len(secret) != SecretLen {
+		return false
+	}
+	for _, b := range []byte(secret) {
+		if b < 0x21 || b > 0x7e || b == '_' {
+			return false
+		}
+	}
+	return true
 }

@@ -58,7 +58,10 @@ func (ix *Index) Lookup(env, id string) (Record, bool) {
 	defer ix.mu.Unlock()
 	k := indexKey(env, id)
 	if r, ok := ix.cache[k]; ok {
-		return r, true
+		if r.Epoch == ix.epochs[r.Tenant] {
+			return r, true
+		}
+		delete(ix.cache, k)
 	}
 	r, ok := ix.byKey[k]
 	if ok {
@@ -67,16 +70,24 @@ func (ix *Index) Lookup(env, id string) (Record, bool) {
 	return r, ok
 }
 
-// Revoke removes the key with the given env and id and bumps the epoch of the
-// tenant that owned it.
+// Revoke marks the key with the given env and id as revoked and bumps the
+// epoch of the tenant that owned it. The record stays in the index so the
+// verifier can still report Revoked (docs/rotation.md 搂4.3).
 func (ix *Index) Revoke(env, id string) {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
 	k := indexKey(env, id)
-	if r, ok := ix.byKey[k]; ok {
-		ix.epochs[r.Tenant]++
+	r, ok := ix.byKey[k]
+	if !ok {
+		return
 	}
-	delete(ix.byKey, k)
+	if !r.Revoked {
+		ix.epochs[r.Tenant]++
+		r.Epoch = ix.epochs[r.Tenant]
+	}
+	r.Revoked = true
+	ix.byKey[k] = r
+	delete(ix.cache, k)
 }
 
 // Epoch returns the current epoch for a tenant.

@@ -32,12 +32,12 @@ class CredentialRegistry:
         self._db_path = db_path
         self._conn = sqlite3.connect(db_path)
         self._conn.row_factory = sqlite3.Row
-        self._cache: dict[str, dict] = {}
+        self._cache: dict[tuple[str, str], dict] = {}
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS credentials (
-                credential_id   TEXT PRIMARY KEY,
                 rp_id           TEXT NOT NULL,
+                credential_id   TEXT NOT NULL,
                 user_handle     TEXT NOT NULL,
                 public_key      TEXT NOT NULL,
                 sign_count      INTEGER NOT NULL DEFAULT 0,
@@ -45,7 +45,9 @@ class CredentialRegistry:
                 backup_eligible INTEGER NOT NULL DEFAULT 0,
                 backup_state    INTEGER NOT NULL DEFAULT 0,
                 suspended       INTEGER NOT NULL DEFAULT 0,
-                created_at      TEXT NOT NULL
+                created_at      TEXT NOT NULL,
+                deleted         INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (rp_id, credential_id)
             )
             """
         )
@@ -82,69 +84,96 @@ class CredentialRegistry:
             "suspended": bool(record.get("suspended", False)),
             "created_at": record.get("created_at") or _now(),
         }
-        self._conn.execute(
-            """
-            INSERT OR REPLACE INTO credentials
-                (credential_id, rp_id, user_handle, public_key, sign_count,
-                 discoverable, backup_eligible, backup_state, suspended,
-                 created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                stored["credential_id"],
-                stored["rp_id"],
-                stored["user_handle"],
-                stored["public_key"],
-                stored["sign_count"],
-                int(stored["discoverable"]),
-                int(stored["backup_eligible"]),
-                int(stored["backup_state"]),
-                int(stored["suspended"]),
-                stored["created_at"],
-            ),
-        )
-        self._conn.commit()
-        self._cache[credential_id] = stored
+        with self._conn:
+            existing = self._conn.execute(
+                "SELECT deleted FROM credentials "
+                "WHERE rp_id = ? AND credential_id = ?",
+                (rp_id, credential_id),
+            ).fetchone()
+            if existing is not None:
+                if existing["deleted"]:
+                    raise CredentialError("credential is tombstoned")
+                raise CredentialError("duplicate credential")
+
+            if stored["discoverable"]:
+                conflict = self._conn.execute(
+                    "SELECT 1 FROM credentials "
+                    "WHERE rp_id = ? AND user_handle = ? "
+                    "AND discoverable = 1 AND deleted = 0 LIMIT 1",
+                    (rp_id, user_handle),
+                ).fetchone()
+                if conflict is not None:
+                    raise CredentialError("duplicate discoverable credential")
+
+            self._conn.execute(
+                """
+                INSERT INTO credentials
+                    (rp_id, credential_id, user_handle, public_key, sign_count,
+                     discoverable, backup_eligible, backup_state, suspended,
+                     created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    stored["rp_id"],
+                    stored["credential_id"],
+                    stored["user_handle"],
+                    stored["public_key"],
+                    stored["sign_count"],
+                    int(stored["discoverable"]),
+                    int(stored["backup_eligible"]),
+                    int(stored["backup_state"]),
+                    int(stored["suspended"]),
+                    stored["created_at"],
+                ),
+            )
+        self._cache[(rp_id, credential_id)] = stored
         return dict(stored)
 
     def delete(self, rp_id: str, credential_id: str) -> bool:
         cur = self._conn.execute(
-            "DELETE FROM credentials WHERE credential_id = ?",
-            (credential_id,),
+            "UPDATE credentials SET deleted = 1 "
+            "WHERE rp_id = ? AND credential_id = ? AND deleted = 0",
+            (rp_id, credential_id),
         )
         self._conn.commit()
+        self._cache.pop((rp_id, credential_id), None)
         return cur.rowcount > 0
 
     def update_counter(self, rp_id: str, credential_id: str, counter: int) -> None:
         self._conn.execute(
-            "UPDATE credentials SET sign_count = ? WHERE credential_id = ?",
-            (int(counter), credential_id),
+            "UPDATE credentials SET sign_count = ? "
+            "WHERE rp_id = ? AND credential_id = ? AND deleted = 0",
+            (int(counter), rp_id, credential_id),
         )
         self._conn.commit()
-        self._cache.pop(credential_id, None)
+        self._cache.pop((rp_id, credential_id), None)
 
     def mark_suspended(self, rp_id: str, credential_id: str) -> None:
         self._conn.execute(
-            "UPDATE credentials SET suspended = 1 WHERE credential_id = ?",
-            (credential_id,),
+            "UPDATE credentials SET suspended = 1 "
+            "WHERE rp_id = ? AND credential_id = ? AND deleted = 0",
+            (rp_id, credential_id),
         )
         self._conn.commit()
-        self._cache.pop(credential_id, None)
+        self._cache.pop((rp_id, credential_id), None)
 
     # -- reads ----------------------------------------------------------
 
     def get(self, rp_id: str, credential_id: str) -> Optional[dict]:
-        cached = self._cache.get(credential_id)
+        key = (rp_id, credential_id)
+        cached = self._cache.get(key)
         if cached is not None:
             return dict(cached)
         row = self._conn.execute(
-            "SELECT * FROM credentials WHERE credential_id = ?",
-            (credential_id,),
+            "SELECT * FROM credentials "
+            "WHERE rp_id = ? AND credential_id = ? AND deleted = 0",
+            (rp_id, credential_id),
         ).fetchone()
         if row is None:
+            self._cache.pop(key, None)
             return None
         record = self._row_to_dict(row)
-        self._cache[credential_id] = record
+        self._cache[key] = record
         return dict(record)
 
     @staticmethod

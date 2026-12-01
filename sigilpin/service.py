@@ -33,14 +33,22 @@ def finish_registration(
     verifier: Optional[Verifier] = None,
 ) -> dict:
     """Register a credential produced by a browser registration ceremony."""
-    rp_id = request.get("rp_id", "")
     credential_id = request.get("credential_id", "")
-    user_handle = request.get("user_handle")
+    request_rp_id = request.get("rp_id", "")
+    origin = request.get("origin", "")
+    tenant_rp_id = tenant_config.get("rp_id", "")
+
+    if not tenant_rp_id:
+        return _reject("register", request_rp_id, credential_id, "invalid")
+    if not scoping.rp_id_matches(request_rp_id, tenant_rp_id):
+        return _reject("register", request_rp_id, credential_id, "rp_mismatch")
+    if not scoping.origin_ok(origin, tenant_rp_id):
+        return _reject("register", request_rp_id, credential_id, "origin_rejected")
 
     record = {
-        "rp_id": rp_id,
+        "rp_id": tenant_rp_id,
         "credential_id": credential_id,
-        "user_handle": user_handle,
+        "user_handle": request.get("user_handle"),
         "public_key": request.get("public_key"),
         "sign_count": int(request.get("sign_count", 0) or 0),
         "discoverable": bool(request.get("discoverable", False)),
@@ -48,22 +56,36 @@ def finish_registration(
         "backup_state": bool(request.get("backup_state", False)),
     }
 
+    if not policy.flags_consistent(record):
+        return _reject("register", tenant_rp_id, credential_id, "flags_inconsistent")
+
     if verifier is not None:
-        if not verifier(record, request):
-            return _reject("register", rp_id, credential_id, "signature_invalid")
+        try:
+            verified = bool(verifier(record, request))
+        except Exception:
+            verified = False
+        if not verified:
+            return _reject(
+                "register", tenant_rp_id, credential_id, "signature_invalid"
+            )
 
     try:
         stored = registry.register(record)
     except CredentialError as exc:
-        reason = "duplicate" if "duplicate" in str(exc) else "invalid"
-        return _reject("register", rp_id, credential_id, reason)
+        message = str(exc).lower()
+        if "tombstone" in message:
+            reason = "tombstoned"
+        elif "duplicate" in message:
+            reason = "duplicate"
+        else:
+            reason = "invalid"
+        return _reject("register", tenant_rp_id, credential_id, reason)
 
     audit_record = audit.Record(
         action="register",
         rp_id=stored["rp_id"],
         credential_id=stored["credential_id"],
         reason="ok",
-        detail={"credential": dict(stored), "user_handle": stored.get("user_handle")},
     )
     return {
         "ok": True,
@@ -86,48 +108,61 @@ def finish_authentication(
     if tenant_config is None:
         return _reject("authenticate", "", request.get("credential_id", ""), "unknown_tenant")
 
-    rp_id = request.get("rp_id", "")
     credential_id = request.get("credential_id", "")
+    request_rp_id = request.get("rp_id", "")
     origin = request.get("origin", "")
+    tenant_rp_id = tenant_config.get("rp_id", "")
 
-    if not scoping.origin_ok(origin, rp_id):
-        return _reject("authenticate", rp_id, credential_id, "origin_rejected")
+    if not tenant_rp_id:
+        return _reject("authenticate", request_rp_id, credential_id, "rp_mismatch")
+    if not scoping.rp_id_matches(request_rp_id, tenant_rp_id):
+        return _reject("authenticate", request_rp_id, credential_id, "rp_mismatch")
+    if not scoping.origin_ok(origin, request_rp_id):
+        return _reject("authenticate", request_rp_id, credential_id, "origin_rejected")
 
-    credential = registry.get(rp_id, credential_id)
+    credential = registry.get(tenant_rp_id, credential_id)
     if credential is None:
-        return _reject("authenticate", rp_id, credential_id, "unknown_credential")
+        return _reject(
+            "authenticate", tenant_rp_id, credential_id, "unknown_credential"
+        )
 
     decision = policy.evaluate(credential, request, tenant_config)
     if not decision["allow"]:
-        return _reject("authenticate", rp_id, credential_id, decision["reason"])
+        return _reject(
+            "authenticate", tenant_rp_id, credential_id, decision["reason"]
+        )
 
-    outcome = counter.quick_check(request.get("counter"), credential["sign_count"])
+    outcome = counter.check_and_update(
+        request.get("counter"), credential["sign_count"]
+    )
     if not outcome.ok:
         if outcome.reason == "counter_regression":
-            registry.mark_suspended(rp_id, credential_id)
-        return _reject("authenticate", rp_id, credential_id, outcome.reason)
+            registry.mark_suspended(tenant_rp_id, credential_id)
+        return _reject(
+            "authenticate", tenant_rp_id, credential_id, outcome.reason
+        )
 
-    verified = True
     try:
         verified = bool(verifier(credential, request))
     except Exception:
-        pass
+        verified = False
     if not verified:
-        return _reject("authenticate", rp_id, credential_id, "signature_invalid")
+        return _reject(
+            "authenticate", tenant_rp_id, credential_id, "signature_invalid"
+        )
 
-    registry.update_counter(rp_id, credential_id, outcome.counter)
+    registry.update_counter(tenant_rp_id, credential_id, outcome.counter)
 
     audit_record = audit.Record(
         action="authenticate",
-        rp_id=rp_id,
+        rp_id=tenant_rp_id,
         credential_id=credential_id,
         reason="ok",
-        detail={"credential": dict(credential), "user_handle": credential.get("user_handle")},
     )
     return {
         "ok": True,
         "reason": "ok",
-        "rp_id": rp_id,
+        "rp_id": tenant_rp_id,
         "credential_id": credential_id,
         "counter": outcome.counter,
         "warnings": decision["warnings"],

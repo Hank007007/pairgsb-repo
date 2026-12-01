@@ -35,8 +35,4 @@ def check_and_update(new_counter, stored_counter) -> CounterOutcome:
 
 def quick_check(new_counter, stored_counter) -> CounterOutcome:
     """Cheap comparison used on the hot path."""
-    if not _valid(new_counter) or not _valid(stored_counter):
-        return CounterOutcome(False, "counter_invalid", stored_counter)
-    if new_counter >= stored_counter:
-        return CounterOutcome(True, "ok", new_counter)
-    return CounterOutcome(False, "counter_replay", stored_counter)
+    return check_and_update(new_counter, stored_counter)

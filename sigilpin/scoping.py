@@ -20,7 +20,7 @@ def is_suffix_label(host, domain):
     The character before the suffix must be a dot, so ``evil-example.com`` is
     not a subdomain of ``example.com``.
     """
-    host = _normalise(host).lstrip(".")
+    host = _normalise(host)
     domain = _normalise(domain).lstrip(".")
     if not host or not domain:
         return False
@@ -37,9 +37,7 @@ def rp_id_matches(rp_id, registered_domain):
     registered = _normalise(registered_domain).lstrip(".")
     if not registered:
         return False
-    if not isinstance(rp_id, str) or not rp_id:
-        return False
-    return rp_id.endswith(registered)
+    return is_suffix_label(rp_id, registered)
 
 
 def origin_ok(origin, rp_id):
@@ -50,7 +48,9 @@ def origin_ok(origin, rp_id):
         parts = urlsplit(origin)
     except ValueError:
         return False
+    if parts.scheme.lower() != "https":
+        return False
     host = parts.hostname
     if not host:
         return False
-    return host.endswith(_normalise(rp_id))
+    return is_suffix_label(host, rp_id)

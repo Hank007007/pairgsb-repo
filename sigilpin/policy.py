@@ -13,9 +13,7 @@ def flags_consistent(credential: Mapping[str, Any]) -> bool:
     """Whether the backup flags on a credential record agree."""
     eligible = _flag(credential, "backup_eligible")
     state = _flag(credential, "backup_state")
-    if eligible:
-        return state
-    return True
+    return eligible == state
 
 
 def evaluate(
@@ -28,14 +26,16 @@ def evaluate(
     Returns a mapping with ``allow``, ``reason`` and ``warnings``.
     """
     reasons: list[str] = []
-    warnings: list[str] = []
 
     if _flag(credential, "suspended"):
-        warnings.append("suspended")
+        reasons.append("suspended")
 
     if not flags_consistent(credential):
-        warnings.append("flags_inconsistent")
+        reasons.append("flags_inconsistent")
+
+    if _flag(tenant_config, "require_uv") and not _flag(request, "uv"):
+        reasons.append("uv_required")
 
     if reasons:
-        return {"allow": False, "reason": reasons[0], "warnings": warnings}
-    return {"allow": True, "reason": "ok", "warnings": warnings}
+        return {"allow": False, "reason": reasons[0], "warnings": []}
+    return {"allow": True, "reason": "ok", "warnings": []}

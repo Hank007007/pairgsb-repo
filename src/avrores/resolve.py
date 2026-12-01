@@ -40,16 +40,16 @@ class ResolutionError(ValueError):
 
 
 def _alias_names(schema):
-    return {alias.rsplit(".", 1)[-1] for alias in schema.aliases}
+    return set(schema.aliases)
 
 
 def _same_named(writer, reader):
     """Whether two named schemas denote the same type under resolution rules."""
     if writer.kind != reader.kind:
         return False
-    if writer.name == reader.name:
+    if writer.fullname == reader.fullname:
         return True
-    return writer.name in _alias_names(reader)
+    return writer.fullname in _alias_names(reader)
 
 
 def _branches_compatible(writer, reader):
@@ -80,8 +80,15 @@ def match_branch(writer_branch, reader_branches):
 
     ``None`` means no reader branch accepts the writer branch.
     """
+    writer_named = writer_branch.kind in _NAMED_KINDS
     for index, candidate in enumerate(reader_branches):
-        if writer_branch.kind == candidate.kind and writer_branch.name == candidate.name:
+        if writer_named or candidate.kind in _NAMED_KINDS:
+            if not _same_named(writer_branch, candidate):
+                continue
+            if writer_branch.kind == "fixed" and writer_branch.size != candidate.size:
+                continue
+            return index
+        if writer_branch.kind == candidate.kind:
             return index
     return None
 
@@ -150,16 +157,13 @@ class _SkipStep:
 
 
 class _DefaultStep:
-    __slots__ = ("name", "value", "writer_schema")
+    __slots__ = ("name", "value")
 
-    def __init__(self, name, value, writer_schema=None):
+    def __init__(self, name, value):
         self.name = name
         self.value = value
-        self.writer_schema = writer_schema
 
     def apply(self, stream, decoder, depth, record):
-        if self.writer_schema is not None:
-            decoder.decode_value(self.writer_schema, stream, depth)
         record[self.name] = self.value
 
 
@@ -242,16 +246,16 @@ class _EnumPlan(_Plan):
         return reader_symbol
 
 
-def apply_default(field, writer_schema=None):
+def apply_default(field):
     """Build the step that supplies ``field`` from its declared default.
 
-    ``None`` is returned when the reader field declares no default.  When
-    ``writer_schema`` is given the step first consumes the writer value from
-    the stream.
+    ``None`` is returned when the reader field declares no default.  A
+    default may only fill a field the writer schema does not contain; it
+    never substitutes for a value the writer actually produced.
     """
     if not field.has_default:
         return None
-    return _DefaultStep(field.name, field.default, writer_schema)
+    return _DefaultStep(field.name, field.default)
 
 
 def _resolve(writer, reader, ctx):
@@ -348,15 +352,7 @@ def _resolve_record(writer, reader, ctx):
         if reader_field is None:
             steps.append(_SkipStep(writer_field.schema))
             continue
-        try:
-            field_plan = _resolve(writer_field.schema, reader_field.schema, ctx)
-        except ResolutionError:
-            fallback = apply_default(reader_field, writer_field.schema)
-            if fallback is None:
-                raise
-            steps.append(fallback)
-            matched.add(reader_field.name)
-            continue
+        field_plan = _resolve(writer_field.schema, reader_field.schema, ctx)
         steps.append(_FieldStep(reader_field.name, field_plan))
         matched.add(reader_field.name)
 
@@ -415,5 +411,5 @@ def decode_record(resolver, data):
         stream = io.BytesIO(data)
     else:
         stream = data
-    decoder = _RawDecoder()
+    decoder = _RawDecoder(max_depth=resolver.max_depth)
     return resolver.plan.decode(stream, decoder, 0)

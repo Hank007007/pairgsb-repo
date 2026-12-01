@@ -18,9 +18,14 @@ class RegistryError(ValueError):
     """Raised when a writer schema cannot be registered."""
 
 
-def resolver_key(writer_schema):
-    """Return the cache key used for resolvers compiled from a writer schema."""
-    return writer_schema.name
+def resolver_key(writer_schema, fingerprint):
+    """Return the cache key used for resolvers compiled from a writer schema.
+
+    The key combines the type's fullname with a fingerprint of the schema
+    document's content, so producers sharing a short name or revising one
+    fullname never share a compiled resolver.
+    """
+    return writer_schema.fullname, fingerprint
 
 
 def schema_fingerprint(raw):
@@ -54,7 +59,7 @@ class SchemaRegistry:
         if parsed is None:
             parsed = parse_schema(writer_schema)
             self._schemas[fingerprint] = parsed
-        key = resolver_key(parsed)
+        key = resolver_key(parsed, fingerprint)
         if resolver is not None:
             self._resolvers[key] = resolver
         return parsed
@@ -62,7 +67,8 @@ class SchemaRegistry:
     def resolver_for(self, writer_schema):
         """Return a compiled resolver for ``writer_schema``, compiling if new."""
         parsed = self.register(writer_schema)
-        key = resolver_key(parsed)
+        fingerprint = schema_fingerprint(writer_schema)
+        key = resolver_key(parsed, fingerprint)
         resolver = self._resolvers.get(key)
         if resolver is None:
             resolver = Resolver(

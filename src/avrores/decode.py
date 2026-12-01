@@ -24,16 +24,33 @@ def read_long(stream):
     """Read a zig-zag encoded variable-length integer from ``stream``."""
     value = 0
     shift = 0
-    while True:
+    for byte_index in range(9):
         byte = stream.read(1)
         if not byte:
             raise DecodeError("unexpected end of stream while reading a long")
         current = byte[0]
         value |= (current & 0x7F) << shift
         if not current & 0x80:
-            break
+            return (value >> 1) ^ -(value & 1)
         shift += 7
+    byte = stream.read(1)
+    if not byte:
+        raise DecodeError("unexpected end of stream while reading a long")
+    current = byte[0]
+    if current & 0x80:
+        raise DecodeError("long encoding is longer than 10 bytes")
+    if current & 0x7E:
+        raise DecodeError("long value does not fit in 64 bits")
+    value |= (current & 0x7F) << shift
     return (value >> 1) ^ -(value & 1)
+
+
+def read_int(stream):
+    """Read a zig-zag integer and verify it fits in a signed 32-bit ``int``."""
+    value = read_long(stream)
+    if value < -(1 << 31) or value > (1 << 31) - 1:
+        raise DecodeError("int value %r is outside the 32-bit range" % (value,))
+    return value
 
 
 def read_bytes(stream):
@@ -85,7 +102,13 @@ def read_union_index(stream, branch_count):
     ``branch_count`` is the number of branches declared by the writer-side
     union schema.
     """
-    return read_long(stream)
+    index = read_long(stream)
+    if index < 0 or index >= branch_count:
+        raise DecodeError(
+            "union branch index %r is out of range for %d branches"
+            % (index, branch_count)
+        )
+    return index
 
 
 def encode_long(value):
@@ -147,7 +170,7 @@ class _RawDecoder:
         if kind == "boolean":
             return read_boolean(stream)
         if kind == "int":
-            return _apply_logical_int(schema, read_long(stream))
+            return _apply_logical_int(schema, read_int(stream))
         if kind == "long":
             return _apply_logical_long(schema, read_long(stream))
         if kind == "float":

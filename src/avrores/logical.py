@@ -62,15 +62,15 @@ def decode_timestamp_micros(value):
 
 
 def decode_decimal(data, scale, precision):
-    """Decode a big-endian decimal payload into a :class:`~decimal.Decimal`."""
-    unscaled = int.from_bytes(data, byteorder="big", signed=False)
+    """Decode a big-endian two's complement payload into a scaled Decimal."""
+    unscaled = int.from_bytes(data, byteorder="big", signed=True)
     digits = len(str(abs(unscaled)))
     if unscaled != 0 and digits > precision:
         raise DecodeError(
             "decimal value has %d digits, more than precision %d"
             % (digits, precision)
         )
-    return Decimal(unscaled)
+    return Decimal(unscaled).scaleb(-scale)
 
 
 def encode_decimal(value, scale):

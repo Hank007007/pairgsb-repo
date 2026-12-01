@@ -172,6 +172,104 @@ def _logical_attributes(raw, kind):
     return {}
 
 
+def _default_mismatch(field_name, reason):
+    return SchemaError(
+        "default of field %r is invalid: %s" % (field_name, reason)
+    )
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _validate_default(field_name, schema, value):
+    """Check that a JSON default value conforms to ``schema``."""
+    kind = schema.kind
+    if kind == "null":
+        if value is not None:
+            raise _default_mismatch(field_name, "expected null")
+        return
+    if kind == "boolean":
+        if not isinstance(value, bool):
+            raise _default_mismatch(field_name, "expected a boolean")
+        return
+    if kind == "int":
+        if not _is_int(value) or not (-(1 << 31) <= value <= (1 << 31) - 1):
+            raise _default_mismatch(field_name, "expected a 32-bit integer")
+        return
+    if kind == "long":
+        if not _is_int(value):
+            raise _default_mismatch(field_name, "expected an integer")
+        return
+    if kind in ("float", "double"):
+        if not (isinstance(value, (int, float)) and not isinstance(value, bool)):
+            raise _default_mismatch(field_name, "expected a number")
+        return
+    if kind == "string":
+        if not isinstance(value, str):
+            raise _default_mismatch(field_name, "expected a string")
+        return
+    if kind == "bytes":
+        if not isinstance(value, str) or any(ord(char) > 0xFF for char in value):
+            raise _default_mismatch(field_name, "expected a Latin-1 byte string")
+        return
+    if kind == "fixed":
+        if (
+            not isinstance(value, str)
+            or len(value) != schema.size
+            or any(ord(char) > 0xFF for char in value)
+        ):
+            raise _default_mismatch(
+                field_name,
+                "expected a Latin-1 string of exactly %d characters" % schema.size,
+            )
+        return
+    if kind == "enum":
+        if not isinstance(value, str) or value not in schema.symbols:
+            raise _default_mismatch(field_name, "expected one of the enum symbols")
+        return
+    if kind == "array":
+        if not isinstance(value, list):
+            raise _default_mismatch(field_name, "expected an array")
+        for item in value:
+            _validate_default(field_name, schema.items, item)
+        return
+    if kind == "map":
+        if not isinstance(value, dict) or not all(
+            isinstance(key, str) for key in value
+        ):
+            raise _default_mismatch(field_name, "expected an object with string keys")
+        for item in value.values():
+            _validate_default(field_name, schema.values, item)
+        return
+    if kind == "union":
+        _validate_default(field_name, schema.branches[0], value)
+        return
+    if kind == "record":
+        if not isinstance(value, dict):
+            raise _default_mismatch(field_name, "expected an object")
+        by_name = {field.name: field for field in schema.fields}
+        for key in value:
+            if key not in by_name:
+                raise _default_mismatch(field_name, "unknown field %r" % (key,))
+        for sub_field in schema.fields:
+            if sub_field.name in value:
+                _validate_default(
+                    sub_field.name, sub_field.schema, value[sub_field.name]
+                )
+            elif sub_field.has_default:
+                _validate_default(
+                    sub_field.name, sub_field.schema, sub_field.default
+                )
+            else:
+                raise _default_mismatch(
+                    field_name,
+                    "record default is missing field %r" % (sub_field.name,),
+                )
+        return
+    raise _default_mismatch(field_name, "unsupported default kind %r" % (kind,))
+
+
 class _Parser:
     def __init__(self, max_depth=DEFAULT_SCHEMA_DEPTH):
         self.names = {}
@@ -282,6 +380,8 @@ class _Parser:
             if "type" not in raw_field:
                 raise SchemaError("record field %r is missing a type" % (field_name,))
             field_schema = self.parse(raw_field["type"], declared_ns, depth + 1)
+            if "default" in raw_field:
+                _validate_default(field_name, field_schema, raw_field["default"])
             aliases_for_field = raw_field.get("aliases", [])
             if isinstance(aliases_for_field, str):
                 aliases_for_field = [aliases_for_field]

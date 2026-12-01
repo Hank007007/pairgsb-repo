@@ -5,12 +5,11 @@ from .base import Dialect, register
 
 class PostgresDialect(Dialect):
     name = "postgres"
-
-    def quote(self, part):
-        return '"' + part + '"'
+    quote_char = '"'
+    reuse_params = True
 
     def placeholder(self, index):
-        return "?"
+        return f"${index}"
 
     def like_escape_clause(self):
         return "ESCAPE '\\'"

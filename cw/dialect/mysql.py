@@ -5,9 +5,7 @@ from .base import Dialect, register
 
 class MySQLDialect(Dialect):
     name = "mysql"
-
-    def quote(self, part):
-        return '"' + part + '"'
+    quote_char = "`"
 
     def placeholder(self, index):
         return "?"

@@ -5,7 +5,7 @@
 渲染参数。
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from .build.ident import quote_ident, split_qualified
 from .build.order import build_order
@@ -24,7 +24,7 @@ class _Context:
         self.dialect = dialect
         self.view = view
         self.params = ParamList(dialect)
-        self.raw = []
+        self.select = []
 
 
 def _timestamp_value(context, value):
@@ -38,7 +38,31 @@ def _timestamp_value(context, value):
             raise CompileError(f"invalid timestamp value: {value!r}") from exc
     else:
         raise CompileError(f"invalid timestamp value: {value!r}")
-    return str(moment)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat()
+
+
+_VALUE_CHECKS = {
+    "int": lambda value: isinstance(value, int) and not isinstance(value, bool),
+    "number": lambda value: isinstance(value, (int, float))
+    and not isinstance(value, bool),
+    "text": lambda value: isinstance(value, str),
+}
+
+
+def _normalize_value(context, declared, field, value):
+    """按列的声明类型整理单个右值；类型不符属于编译失败。"""
+    if value is None:
+        return None
+    if declared == "timestamp":
+        return _timestamp_value(context, value)
+    check = _VALUE_CHECKS.get(declared)
+    if check is not None and not check(value):
+        raise CompileError(
+            f"value for {field!r} does not match declared type {declared!r}"
+        )
+    return value
 
 
 def _normalize_condition(context, node, view):
@@ -56,16 +80,21 @@ def _normalize_condition(context, node, view):
 
     clone = dict(node)
     field = node.get("field")
-    if not isinstance(field, str) or view["columns"].get(field) != "timestamp":
+    if not isinstance(field, str):
+        return clone
+    declared = view["columns"].get(field)
+    if declared is None:
         return clone
     if "value" not in node:
         return clone
 
     value = node["value"]
     if isinstance(value, list):
-        clone["value"] = [_timestamp_value(context, item) for item in value]
+        clone["value"] = [
+            _normalize_value(context, declared, field, item) for item in value
+        ]
     else:
-        clone["value"] = _timestamp_value(context, value)
+        clone["value"] = _normalize_value(context, declared, field, value)
     return clone
 
 
@@ -100,6 +129,7 @@ def compile_query(query, views, dialect="postgres"):
     select = query.get("select") or view["select"]
     if not isinstance(select, list):
         raise CompileError("select must be a list")
+    context.select = select
     select_sql = ", ".join(quote_ident(alias, target) for alias in select)
 
     where = query.get("where")
@@ -117,7 +147,14 @@ def compile_query(query, views, dialect="postgres"):
 
     limit = query.get("limit")
     offset = query.get("offset")
-    if limit is not None or offset is not None:
+    for label, number in (("limit", limit), ("offset", offset)):
+        if number is not None and (
+            isinstance(number, bool) or not isinstance(number, int) or number < 0
+        ):
+            raise CompileError(f"{label} must be a non-negative integer")
+    if limit is None and offset is not None:
+        raise CompileError("offset requires limit")
+    if limit is not None:
         sql += " " + target.render_limit(limit, offset)
 
     return sql, context.params.values

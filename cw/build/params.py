@@ -22,17 +22,17 @@ class ParamList:
     def add(self, value):
         """登记一个右值，返回它在 SQL 文本中应使用的占位符。
 
-        已经登记过同一个值时复用原位置，返回值可能对应更早的参数。
+        方言复用编号时（PostgreSQL），同一个值再次登记会拿到原来的编号；
+        否则（MySQL）每次出现都追加一个新参数。
         """
-        for position, existing in enumerate(self._values, 1):
-            if str(existing) == str(value):
-                return self.render()[position - 1]
+        if self.dialect.reuse_params:
+            for index, existing in enumerate(self._values, 1):
+                if _same_value(existing, value):
+                    return self.dialect.placeholder(index)
         self._values.append(value)
-        return self.render()[-1]
+        return self.dialect.placeholder(len(self._values))
 
-    def render(self):
-        """给出每个已登记位置上的占位符文本。"""
-        return ["?" for _ in self._values]
 
-    def reset(self):
-        self._values = []
+def _same_value(left, right):
+    """「同一个值」按类型与内容同时判定。"""
+    return type(left) is type(right) and left == right

@@ -36,6 +36,8 @@ def _cmp(node, ctx):
     op = node.get("op")
     if not isinstance(field, str) or not field:
         raise CompileError("comparison node needs a field")
+    if field not in ctx.view["columns"]:
+        raise CompileError(f"unknown column: {field!r}")
     column = quote_ident(field, ctx.dialect)
 
     if op in _COMPARISONS:
@@ -46,23 +48,25 @@ def _cmp(node, ctx):
 
     if op == "in":
         values = node.get("value")
-        if not isinstance(values, list):
-            raise CompileError("IN needs a list of values")
-        rendered = ", ".join("'" + str(v) + "'" for v in values)
-        return add_raw(ctx, f"{column} IN ({rendered})")
+        if not isinstance(values, list) or not values:
+            raise CompileError("IN needs a non-empty list of values")
+        markers = ", ".join(ctx.params.add(item) for item in values)
+        return f"{column} IN ({markers})"
 
     if op == "like":
         value = node.get("value")
-        marker = ctx.params.add(f"%{value}%")
-        return add_raw(ctx, f"{column} LIKE {marker}")
+        pattern = "%" + escape_like(value) + "%"
+        marker = ctx.params.add(pattern)
+        escape = ctx.dialect.like_escape_clause()
+        return f"{column} LIKE {marker} {escape}"
 
     raise CompileError(f"unknown operator: {op!r}")
 
 
-def build_predicate(node, ctx, top=True):
+def build_predicate(node, ctx):
     """把一个条件节点渲染成 SQL 布尔表达式。"""
     if node is None:
-        return ""
+        return "TRUE"
 
     if not isinstance(node, dict):
         raise CompileError("condition node must be an object")
@@ -70,17 +74,13 @@ def build_predicate(node, ctx, top=True):
     kind = node.get("type")
     if kind in ("and", "or"):
         children = node.get("children") or []
-        joiner = " AND " if kind == "and" else " OR "
-        rendered = [build_predicate(child, ctx, top=False) for child in children]
-        rendered = [part for part in rendered if part]
+        rendered = [build_predicate(child, ctx) for child in children]
         if not rendered:
-            return ""
-        return joiner.join(rendered)
+            return "TRUE"
+        if len(rendered) == 1:
+            return rendered[0]
+        if kind == "and":
+            return " AND ".join(rendered)
+        return "(" + " OR ".join(rendered) + ")"
 
     return _cmp(node, ctx)
-
-
-def add_raw(ctx, raw):
-    """把一段已经拼好的 SQL 接到当前语句上。"""
-    ctx.raw.append(raw)
-    return raw

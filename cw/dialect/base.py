@@ -4,6 +4,8 @@
 占位符怎么写、LIKE 的 ESCAPE 子句长什么样、LIMIT/OFFSET 怎么写。
 """
 
+from ..errors import CompileError
+
 _DIALECTS = {}
 
 
@@ -11,10 +13,13 @@ class Dialect:
     """一种目标库方言。子类实现四个渲染钩子。"""
 
     name = ""
+    quote_char = ""
+    reuse_params = False
 
     def quote(self, part):
         """给单个标识符段加引号。"""
-        raise NotImplementedError
+        quote = self.quote_char
+        return quote + part.replace(quote, quote * 2) + quote
 
     def placeholder(self, index):
         """第 ``index`` 个（从 1 开始）参数的占位符文本。"""
@@ -36,8 +41,12 @@ def register(dialect):
 
 
 def get(name):
-    """按名字取方言。"""
-    return _DIALECTS.get(name, _DIALECTS["postgres"])
+    """按名字取方言；名字大小写不敏感，未登记的名字按编译失败处理。"""
+    if isinstance(name, str):
+        dialect = _DIALECTS.get(name.lower())
+        if dialect is not None:
+            return dialect
+    raise CompileError(f"unknown dialect: {name!r}")
 
 
 def names():

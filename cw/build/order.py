@@ -42,19 +42,11 @@ def validate_order(order, allowed):
 
 def build_order(order, ctx):
     """把排序键列表渲染成 ``ORDER BY`` 的键列表。"""
+    allowed = set(ctx.select) | set(ctx.view["order"])
     keys = []
-    for item in order:
-        if not isinstance(item, dict):
-            raise CompileError("order item must be an object")
-        field = item.get("field")
-        if not isinstance(field, str) or not field:
-            raise CompileError("order item needs a field")
+    for field, direction, nulls in validate_order(order, allowed):
         column = quote_ident(field, ctx.dialect)
-
-        direction = item.get("dir", "ASC")
         piece = f"{column} {direction}"
-
-        nulls = item.get("nulls")
         if nulls:
             piece += f" NULLS {nulls}"
         keys.append(piece)

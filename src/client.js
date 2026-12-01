@@ -3,7 +3,7 @@
 const { parseRef } = require('./ref/parse');
 const { authorize } = require('./access/authorize');
 const { LeaseCache } = require('./cache/leases');
-const { shouldRenew } = require('./lease/renew');
+const { shouldRenew, applyRenewal } = require('./lease/renew');
 const { buildFields } = require('./log/fields');
 
 function pickFields(secret, fields) {
@@ -30,6 +30,10 @@ function defaultLogger() {
 /**
  * Read a secret by reference.
  *
+ * Pipeline (design.md): parse, normalize, authorize, cache lookup,
+ * fetch or renew, project fields, log. Authorization runs on every
+ * read, cache hit or not.
+ *
  * @param {string} ref vaultpin reference
  * @param {object} options
  * @param {{tenant: string, mounts: string[]}} options.identity caller identity
@@ -50,43 +54,74 @@ async function readSecret(ref, options = {}) {
     throw new Error('a Vault client is required');
   }
 
-  const cached = cache.get(parsed);
-  if (cached) {
-    const entry = cached;
-    if (entry.dynamic && shouldRenew(entry)) {
-      try {
-        const response = await client.renew(entry.leaseId);
-        if (response && response.value) {
-          entry.value = response.value;
-        }
-        if (response && response.leaseId) {
-          entry.leaseId = response.leaseId;
-        }
-      } catch (err) {
-        // keep serving the cached entry
-      }
-    }
-    logger.info(buildFields(parsed, entry.value));
-    const result = pickFields(entry.value, options.fields);
-    result.__raw = entry.value;
-    return result;
-  }
-
   authorize(identity, parsed);
 
-  const response = await client.read(parsed);
-  const entry = cache.put(parsed, {
-    value: response.value,
-    leaseId: response.leaseId,
-    leaseDuration: response.leaseDuration,
-    dynamic: response.dynamic,
-  });
+  const cached = cache.get(parsed);
+  if (cached) {
+    if (cached.dynamic && shouldRenew(cached, cache.clock())) {
+      const response = await client.renew(cached.leaseId);
+      applyRenewal(cached, response, cache.clock());
+    }
+    logger.info(
+      buildFields(parsed, {
+        outcome: 'served',
+        leaseId: cached.leaseId,
+        expiresAt: cached.expiresAt,
+      }),
+    );
+    return pickFields(cached.value, options.fields);
+  }
 
-  logger.info(buildFields(parsed, entry.value));
+  const stale = cache.peek(parsed);
+  if (stale && stale.dynamic && shouldRenew(stale, cache.clock())) {
+    const response = await client.renew(stale.leaseId);
+    applyRenewal(stale, response, cache.clock());
+    logger.info(
+      buildFields(parsed, {
+        outcome: 'renewed',
+        leaseId: stale.leaseId,
+        expiresAt: stale.expiresAt,
+      }),
+    );
+    return pickFields(stale.value, options.fields);
+  }
 
-  const result = pickFields(entry.value, options.fields);
-  result.__raw = entry.value;
-  return result;
+  try {
+    const response = await client.read(parsed);
+    const entry = cache.put(parsed, {
+      value: response.value,
+      leaseId: response.leaseId,
+      leaseDuration: response.leaseDuration,
+      dynamic: response.dynamic,
+    });
+    logger.info(
+      buildFields(parsed, {
+        outcome: 'served',
+        leaseId: entry.leaseId,
+        expiresAt: entry.expiresAt,
+      }),
+    );
+    return pickFields(entry.value, options.fields);
+  } catch (err) {
+    if (
+      stale &&
+      !stale.dynamic &&
+      !stale.staleSpent &&
+      cache.clock() < stale.expiresAt
+    ) {
+      stale.staleSpent = true;
+      logger.info(
+        buildFields(parsed, {
+          outcome: 'served',
+          leaseId: stale.leaseId,
+          expiresAt: stale.expiresAt,
+        }),
+      );
+      return pickFields(stale.value, options.fields);
+    }
+    logger.info(buildFields(parsed, { outcome: 'failed' }));
+    throw err;
+  }
 }
 
 module.exports = {

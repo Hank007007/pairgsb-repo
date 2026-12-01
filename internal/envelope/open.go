@@ -25,12 +25,18 @@ var errMalformed = errors.New("envelope: malformed plaintext envelope")
 func Open(key []byte, blob, tenant, path string, version int) (string, error) {
 	raw, err := base64.StdEncoding.DecodeString(blob)
 	if err != nil {
-		return "", fmt.Errorf("envelope: decode %q: %v", clip(blob), err)
-	}
-	_, rest, ok := bytes.Cut(raw, []byte{'\n'})
-	if !ok {
 		return "", ErrInvalidBlob
 	}
+	headerEnd := bytes.IndexByte(raw, '\n')
+	if headerEnd < 0 {
+		return "", ErrInvalidBlob
+	}
+	header := string(raw[:headerEnd])
+	envTenant, envPath, envVersion, err := parseHeader(header)
+	if err != nil {
+		return "", ErrInvalidBlob
+	}
+	rest := raw[headerEnd+1:]
 
 	aead, err := newAEAD(key)
 	if err != nil {
@@ -41,26 +47,30 @@ func Open(key []byte, blob, tenant, path string, version int) (string, error) {
 	}
 	nonce := rest[:aead.NonceSize()]
 	sealed := rest[aead.NonceSize():]
-	plain, err := aead.Open(nil, nonce, sealed, BuildAAD(tenant, path, version))
+	plain, err := aead.Open(nil, nonce, sealed, BuildAAD(envTenant, envPath, envVersion))
 	if err != nil {
-		return "", fmt.Errorf("envelope: open %q: %v", clip(blob), err)
+		return "", ErrInvalidBlob
 	}
 
-	fields := strings.Split(string(plain), "|")
+	fields := splitFields(string(plain))
 	if len(fields) < 4 {
 		return "", errMalformed
 	}
-	if fields[1] != path {
-		return "", fmt.Errorf("envelope: path %q does not match manifest path %q (envelope %q)", fields[1], path, string(plain))
-	}
-	envVersion, err := strconv.Atoi(fields[2])
+	plainTenant, plainPath := fields[0], fields[1]
+	plainVersion, err := strconv.Atoi(fields[2])
 	if err != nil {
 		return "", errMalformed
 	}
-	if envVersion < version {
-		return "", fmt.Errorf("envelope: version %d is older than manifest version %d (envelope %q)", envVersion, version, string(plain))
+	if plainVersion < 1 {
+		return "", errMalformed
 	}
-	return fields[3], nil
+	if envTenant != plainTenant || envPath != plainPath || envVersion != plainVersion {
+		return "", errMalformed
+	}
+	if plainTenant != tenant || plainPath != path || plainVersion != version {
+		return "", fmt.Errorf("envelope: identity mismatch for manifest tenant %q path %q version %d", tenant, path, version)
+	}
+	return strings.Join(fields[3:], "|"), nil
 }
 
 // newAEAD builds the authenticated cipher used for sealed blobs.
@@ -70,13 +80,4 @@ func newAEAD(key []byte) (cipher.AEAD, error) {
 		return nil, ErrInvalidBlob
 	}
 	return cipher.NewGCM(block)
-}
-
-// clip shortens a blob for use in an error message.
-func clip(blob string) string {
-	const max = 12
-	if len(blob) <= max {
-		return blob
-	}
-	return blob[:max]
 }

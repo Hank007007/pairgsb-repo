@@ -5,21 +5,21 @@
   "entries": [
     {
       "name": "DB_PASSWORD",
-      "blob": "Z2xvYmV4fGFwcHMvd2VifDEKZOlbIKwlL0Oyd3pFSt1WDZrTgq2FqDERvoV/gGU1EdfXVZX/yiNh0QzVH/alsMcoNHzSuiRC7/DH4HkY2pUh+Ptu7xFUf/x1FfjTBJvO/emNjVjSMmMxnhBGpy6hVIzRpPaS",
+      "blob": "Z2xvYmV4fGFwcHMvd2VifDEKZOlbIKwlL0Oyd3pFSt1WDZrTgq2FqDERvoV/gGU1EdfXVZX/yiNh0QzVH/alsMcoNHzSuiRC7/DH4HkY2pUh+Ptu7xFUf/x1FfjTBJvO/emNjVhX8GSIbBffLGI+tWdlcQXX",
       "readers": [
         "team-globex"
       ]
     },
     {
       "name": "API_KEY",
-      "blob": "Z2xvYmV4fGFwcHMvd2VifDEK9en7GgJASSgeW9qrO8He7w/c3y824UwdrzumBIA7FJQvaUTqpFkCV/q8AS/3J4Xv+B2ev2MJNAMvAg7LV0j9Rlc=",
+      "blob": "Z2xvYmV4fGFwcHMvd2VifDEK9en7GgJASSgeW9qrO8He7w/c3y824UwdrzumBIA7FJQvaUTqpFkCV/q8AS/3J4Xv+NNw/23KYa4Jnz3xVODa3pM=",
       "readers": [
         "team-globex"
       ]
     },
     {
       "name": "NOTIFY_TOKEN",
-      "blob": "Z2xvYmV4fGFwcHMvd2VifDEKzyUSceIq6/kh18YiR49nkwjPgST4RAhZvt06JC7oyhv180VgGEyD58nuVoPMFUL/wVEChdyv/8bCHiU=",
+      "blob": "Z2xvYmV4fGFwcHMvd2VifDEKzyUSceIq6/kh18YiR49nkwjPgST4RAhZvt06JC7oyhv180VgGEyD58nuVgArE9UnmVv3PSTpfcK/TE4=",
       "readers": [
         "team-globex"
       ]

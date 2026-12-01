@@ -67,6 +67,9 @@ func parseHeader(header string) (tenant, path string, version int, err error) {
 	if len(parts) != 3 {
 		return "", "", 0, errors.New("envelope: malformed header")
 	}
+	if parts[0] == "" || parts[1] == "" {
+		return "", "", 0, errors.New("envelope: malformed header")
+	}
 	version, err = strconv.Atoi(parts[2])
 	if err != nil || version < 1 {
 		return "", "", 0, errors.New("envelope: malformed header version")

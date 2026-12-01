@@ -25,8 +25,8 @@ func validateName(name string) error {
 
 // validateValue reports whether value can be written on a single env line.
 func validateValue(name, value string) error {
-	if strings.ContainsRune(value, '\n') {
-		return fmt.Errorf("render: value of %s contains a line break", name)
+	if strings.ContainsAny(value, "\n\r\x00") {
+		return fmt.Errorf("render: value of %s contains a control character", name)
 	}
 	return nil
 }
@@ -34,17 +34,22 @@ func validateValue(name, value string) error {
 // Render turns a manifest's entries into env file content, one NAME=VALUE per
 // line. The output order follows the order names first appear.
 func Render(entries []Entry) (string, error) {
-	values := make(map[string]string, len(entries))
-	order := make([]string, 0, len(entries))
+	seen := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
-		if _, ok := values[e.Name]; !ok {
-			order = append(order, e.Name)
+		if err := validateName(e.Name); err != nil {
+			return "", err
 		}
-		values[e.Name] = e.Value
+		if err := validateValue(e.Name, e.Value); err != nil {
+			return "", err
+		}
+		if _, ok := seen[e.Name]; ok {
+			return "", fmt.Errorf("render: duplicate variable name %q", e.Name)
+		}
+		seen[e.Name] = struct{}{}
 	}
 	var b strings.Builder
-	for _, name := range order {
-		fmt.Fprintf(&b, "%s=%s\n", name, values[name])
+	for _, e := range entries {
+		fmt.Fprintf(&b, "%s=%s\n", e.Name, e.Value)
 	}
 	return b.String(), nil
 }

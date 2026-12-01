@@ -40,19 +40,19 @@ func Run(key []byte, tenantACL []string, m Manifest) (Result, error) {
 		value string
 	}
 
-	var values []opened
-	for _, e := range m.Entries {
-		value, err := envelope.Open(key, e.Blob, m.Tenant, m.Path, m.Version)
-		if err != nil {
-			return Result{}, err
-		}
-		values = append(values, opened{name: e.Name, value: value})
-	}
-
 	for _, e := range m.Entries {
 		if !access.Subset(e.Readers, tenantACL) {
 			return Result{}, fmt.Errorf("pipeline: entry %s is not readable by this tenant", e.Name)
 		}
+	}
+
+	var values []opened
+	for _, e := range m.Entries {
+		value, err := envelope.Open(key, e.Blob, m.Tenant, m.Path, m.Version)
+		if err != nil {
+			return Result{}, fmt.Errorf("pipeline: entry %s: %w", e.Name, err)
+		}
+		values = append(values, opened{name: e.Name, value: value})
 	}
 
 	entries := make([]render.Entry, 0, len(values))

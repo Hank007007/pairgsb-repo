@@ -12,19 +12,21 @@ func Subset(reader, tenantACL []string) bool {
 		allowed[a] = struct{}{}
 	}
 	for _, r := range reader {
-		if _, ok := allowed[r]; ok {
-			return true
+		if _, ok := allowed[r]; !ok {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // Mask returns a display form of value that keeps only its shape: the length
 // band and the first two characters, with the remainder replaced by '*'.
 func Mask(value string) string {
-	if len(value) <= 2 {
-		return value
+	runes := []rune(value)
+	n := len(runes)
+	keep := 2
+	if n < keep {
+		keep = n
 	}
-	n := len(value)
-	return fmt.Sprintf("%d-%d chars %s%s", n, n+3, value[:2], strings.Repeat("*", n-2))
+	return fmt.Sprintf("%d-%d chars %s%s", n, n+3, string(runes[:keep]), strings.Repeat("*", n-keep))
 }

@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -10,7 +11,11 @@ import (
 
 // TenantLabel is the label name every stored sample carries. Its value is the
 // tenant the sample was pushed for.
-const TenantLabel = "tenant"
+const TenantLabel = model.TenantLabel
+
+// ErrQuotaExceeded is returned when a batch cannot fit inside the tenant's
+// quota; in that case no sample from the batch is written.
+var ErrQuotaExceeded = errors.New("quota exceeded")
 
 // Series is the stored state of one time series.
 type Series struct {
@@ -48,33 +53,79 @@ func (r *Registry) SetClock(now func() time.Time) {
 	r.now = now
 }
 
+// NowMillis returns the current clock as a millisecond Unix timestamp.
+func (r *Registry) NowMillis() int64 {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.now().UnixMilli()
+}
+
+// QuotaUsed reports how many active series count against tenant.
+func (r *Registry) QuotaUsed(tenant string) int {
+	if r.quota == nil {
+		return 0
+	}
+	return r.quota.Used(tenant)
+}
+
 // Add stores samples for a tenant and returns how many were written.
 func (r *Registry) Add(tenant string, samples []model.Sample) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	written := 0
 	now := r.now()
+
+	type planned struct {
+		sample model.Sample
+		key    string
+		labels model.Labels
+	}
+	plans := make([]planned, 0, len(samples))
+	newKeys := make(map[string]struct{})
+	acquired := make([]quotaKey, 0, len(samples))
+
+	// Phase 1: canonicalize labels, stamp the authoritative tenant label and
+	// check quota for genuinely new series only. Repeated pushes of an existing
+	// series overwrite it and never consume additional quota.
 	for _, s := range samples {
-		labels := make(model.Labels, len(s.Labels), len(s.Labels)+1)
-		copy(labels, s.Labels)
-		if _, ok := labels.Get(TenantLabel); !ok {
-			labels = append(labels, model.Label{Name: TenantLabel, Value: tenant})
+		labels := make(model.Labels, 0, len(s.Labels)+1)
+		for _, l := range s.Labels {
+			if l.Name == model.TenantLabel {
+				continue
+			}
+			labels = append(labels, l)
 		}
+		labels = append(labels, model.Label{Name: model.TenantLabel, Value: tenant})
+		labels = model.Canonicalize(labels)
 
 		key := model.SeriesKey(s.Name, labels)
 		if r.quota != nil {
-			if !r.quota.Allow(tenant, s.Name) {
-				return written, fmt.Errorf("quota exceeded")
+			_, exists := r.series[key]
+			_, plannedNew := newKeys[key]
+			if !exists && !plannedNew {
+				if !r.quota.TryAcquire(tenant, s.Name) {
+					for _, res := range acquired {
+						r.quota.Release(res.tenant, res.name)
+					}
+					return 0, fmt.Errorf("%w: tenant %q metric %q", ErrQuotaExceeded, tenant, s.Name)
+				}
+				acquired = append(acquired, quotaKey{tenant: tenant, name: s.Name})
+				newKeys[key] = struct{}{}
 			}
 		}
+		plans = append(plans, planned{sample: s, key: key, labels: labels})
+	}
 
-		r.series[key] = &Series{
-			Key:       key,
+	// Phase 2: commit. Every reservation is already held, so writes cannot fail.
+	written := 0
+	for _, p := range plans {
+		s := p.sample
+		r.series[p.key] = &Series{
+			Key:       p.key,
 			Name:      s.Name,
 			Help:      s.Help,
 			Type:      s.NormalizedType(),
-			Labels:    labels,
+			Labels:    p.labels,
 			Value:     s.Value,
 			Timestamp: s.Timestamp,
 			UpdatedAt: now,
@@ -105,7 +156,7 @@ func (r *Registry) Prune(olderThan time.Duration) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	cutoff := r.now().Unix() - int64(olderThan/time.Second)
+	cutoff := r.now().UnixMilli() - olderThan.Milliseconds()
 	removed := 0
 	for key, s := range r.series {
 		if s.Timestamp < cutoff {

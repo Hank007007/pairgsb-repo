@@ -1,9 +1,13 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"unicode/utf8"
 
 	"exposieve/internal/model"
 	"exposieve/internal/registry"
@@ -35,13 +39,45 @@ func (a *API) HandleIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var batch IngestBatch
-	if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+	// Size is decided before any decoding: a declared Content-Length over the
+	// limit never reads the body, and chunked bodies are read through a capped
+	// reader that stops at the limit instead of buffering everything first.
+	if r.ContentLength > MaxBodyBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "batch too large")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "batch too large")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "malformed batch")
 		return
 	}
-	if r.ContentLength > MaxBodyBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, "batch too large")
+	// encoding/json silently replaces invalid UTF-8 with U+FFFD, so the byte
+	// validity of label values must be enforced before decoding.
+	if !utf8.Valid(raw) {
+		writeError(w, http.StatusBadRequest, "malformed batch: invalid UTF-8")
+		return
+	}
+
+	var batch IngestBatch
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&batch); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "batch too large")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "malformed batch")
+		return
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "malformed batch")
 		return
 	}
 	if batch.Tenant == "" {
@@ -53,45 +89,26 @@ func (a *API) HandleIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accepted := 0
-	for _, s := range batch.Samples {
-		if detail, err := validateSample(s); err != nil {
-			if accepted > 0 {
-				writeJSON(w, http.StatusOK, map[string]string{
-					"status": "partial",
-					"detail": detail,
-				})
-				return
-			}
-			writeError(w, http.StatusBadRequest, detail)
+	// Validate the whole batch before touching the registry. Error messages
+	// name the failing check and the sample index, never the input itself.
+	for i, s := range batch.Samples {
+		if err := model.ValidateSample(s); err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("sample %d rejected: %v", i, err))
 			return
 		}
-		if _, err := a.Registry.Add(batch.Tenant, []model.Sample{s}); err != nil {
-			writeError(w, http.StatusTooManyRequests, "quota exceeded")
-			return
+		if s.Timestamp == 0 {
+			batch.Samples[i].Timestamp = a.Registry.NowMillis()
 		}
-		accepted++
 	}
 
+	if _, err := a.Registry.Add(batch.Tenant, batch.Samples); err != nil {
+		writeError(w, http.StatusTooManyRequests, "quota exceeded")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"accepted": accepted,
+		"accepted": len(batch.Samples),
 		"tenant":   batch.Tenant,
 	})
-}
-
-func validateSample(s model.Sample) (string, error) {
-	if err := model.ValidateMetricName(s.Name); err != nil {
-		return fmt.Sprintf("batch rejected: %v %q", err, s.Name), err
-	}
-	for _, l := range s.Labels {
-		if err := model.ValidateLabelName(l.Name); err != nil {
-			return fmt.Sprintf("batch rejected: %v %q", err, l.Name), err
-		}
-		if err := model.ValidateLabelValue(l.Value); err != nil {
-			return fmt.Sprintf("batch rejected: %v %q", err, l.Value), err
-		}
-	}
-	return "", nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
-	"strings"
 )
 
 var (
 	errLabelObject      = errors.New("labels must be a JSON object")
 	errLabelValueString = errors.New("label values must be strings")
+	errDuplicateLabel   = errors.New("duplicate label name")
 )
 
 // Label is a single name/value pair attached to a sample.
@@ -35,6 +36,7 @@ func (ls *Labels) UnmarshalJSON(data []byte) error {
 		return errLabelObject
 	}
 	out := make(Labels, 0, 4)
+	seen := make(map[string]struct{}, 4)
 	for dec.More() {
 		keyTok, err := dec.Token()
 		if err != nil {
@@ -44,6 +46,9 @@ func (ls *Labels) UnmarshalJSON(data []byte) error {
 		if !ok {
 			return errLabelObject
 		}
+		if _, dup := seen[key]; dup {
+			return fmt.Errorf("%w: %s", errDuplicateLabel, key)
+		}
 		valTok, err := dec.Token()
 		if err != nil {
 			return err
@@ -52,6 +57,7 @@ func (ls *Labels) UnmarshalJSON(data []byte) error {
 		if !ok {
 			return errLabelValueString
 		}
+		seen[key] = struct{}{}
 		out = append(out, Label{Name: key, Value: val})
 	}
 	if _, err := dec.Token(); err != nil {
@@ -102,16 +108,15 @@ func Canonicalize(labels Labels) Labels {
 	folded := make(Labels, 0, len(labels))
 	seen := make(map[string]int, len(labels))
 	for _, l := range labels {
-		key := strings.ToLower(l.Name)
-		if idx, ok := seen[key]; ok {
+		if idx, ok := seen[l.Name]; ok {
 			folded[idx] = Label{Name: l.Name, Value: l.Value}
 			continue
 		}
-		seen[key] = len(folded)
+		seen[l.Name] = len(folded)
 		folded = append(folded, Label{Name: l.Name, Value: l.Value})
 	}
 	sort.SliceStable(folded, func(i, j int) bool {
-		return strings.ToLower(folded[i].Name) < strings.ToLower(folded[j].Name)
+		return folded[i].Name < folded[j].Name
 	})
 	return folded
 }

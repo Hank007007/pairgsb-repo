@@ -7,6 +7,8 @@
 *.dylib
 exposieve
 exposieve-demo
+!cmd/exposieve-demo/
+!cmd/exposieve-demo/**
 
 # Go test and tooling artifacts
 *.test

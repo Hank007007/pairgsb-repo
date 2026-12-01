@@ -13,7 +13,7 @@ function readLine(buf, cursor) {
   };
 }
 
-function readValue(buf, cursor, depth) {
+function readValue(buf, cursor) {
   const line = readLine(buf, cursor);
   if (line === null) {
     return null;
@@ -24,12 +24,24 @@ function readValue(buf, cursor, depth) {
 
   if (type === '*') {
     const count = Number(header.slice(1));
-    const start = cursor;
+    if (!Number.isInteger(count)) {
+      throw new Error('invalid array header');
+    }
+    if (count === -1) {
+      return {
+        value: { type: 'null', value: null },
+        next: line.next,
+      };
+    }
+    if (count < 0) {
+      throw new Error('invalid array length');
+    }
+
     let pos = line.next;
     const items = [];
 
     for (let i = 0; i < count; i += 1) {
-      const child = readValue(buf, pos, depth + 1);
+      const child = readValue(buf, pos);
       if (child === null) {
         return null;
       }
@@ -37,24 +49,35 @@ function readValue(buf, cursor, depth) {
       pos = child.next;
     }
 
-    if (depth > 0) {
-      return {
-        value: { type: 'bulk', value: buf.toString('utf8', start, pos) },
-        next: pos,
-      };
-    }
-
     return { value: { type: 'array', value: items }, next: pos };
   }
 
   if (type === '$') {
     const len = Number(header.slice(1));
+    if (!Number.isInteger(len)) {
+      throw new Error('invalid bulk header');
+    }
+
+    if (len === -1) {
+      return {
+        value: { type: 'null', value: null },
+        next: line.next,
+      };
+    }
+    if (len < 0) {
+      throw new Error('invalid bulk length');
+    }
+
     const bodyStart = line.next;
-    const size = len < 0 ? 0 : len;
-    const value = buf.toString('utf8', bodyStart, bodyStart + size);
+    const bodyEnd = bodyStart + len;
+    if (bodyEnd + CRLF.length > buf.length) {
+      return null;
+    }
+
+    const value = buf.toString('utf8', bodyStart, bodyEnd);
     return {
       value: { type: 'bulk', value },
-      next: bodyStart + size,
+      next: bodyEnd + CRLF.length,
     };
   }
 
@@ -74,7 +97,7 @@ function readValue(buf, cursor, depth) {
 
   if (type === '-') {
     return {
-      value: { type: 'bulk', value: header },
+      value: { type: 'error', value: header.slice(1) },
       next: line.next,
     };
   }
@@ -91,7 +114,7 @@ function decodeReply(input) {
   let cursor = 0;
 
   while (cursor < buf.length) {
-    const parsed = readValue(buf, cursor, 0);
+    const parsed = readValue(buf, cursor);
     if (parsed === null) {
       break;
     }

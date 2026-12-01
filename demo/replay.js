@@ -13,17 +13,17 @@ const DEFAULT_TENANT = 'acme';
 // Inline frames (a single line that does not start with '*') are printed as
 //   inline <text>
 function readable(bytes) {
-  const text = Buffer.isBuffer(bytes) ? bytes.toString('utf8') : String(bytes);
+  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(String(bytes), 'utf8');
   const lines = [];
   let cursor = 0;
 
-  while (cursor < text.length) {
-    const end = text.indexOf('\r\n', cursor);
+  while (cursor < buf.length) {
+    const end = buf.indexOf('\r\n', cursor);
     if (end === -1) {
-      lines.push(`<truncated> ${JSON.stringify(text.slice(cursor))}`);
+      lines.push(`<truncated> ${JSON.stringify(buf.toString('utf8', cursor))}`);
       break;
     }
-    const header = text.slice(cursor, end);
+    const header = buf.toString('utf8', cursor, end);
     cursor = end + 2;
 
     if (!header.startsWith('*')) {
@@ -34,15 +34,16 @@ function readable(bytes) {
     const count = Number(header.slice(1));
     const parts = [];
     for (let i = 0; i < count; i += 1) {
-      const lenEnd = text.indexOf('\r\n', cursor);
+      const lenEnd = buf.indexOf('\r\n', cursor);
       if (lenEnd === -1) {
         parts.push('<truncated>');
         break;
       }
-      const len = Number(text.slice(cursor + 1, lenEnd));
+      const len = Number(buf.toString('ascii', cursor + 1, lenEnd));
       const bodyStart = lenEnd + 2;
-      parts.push(JSON.stringify(text.slice(bodyStart, bodyStart + len)));
-      cursor = bodyStart + len + 2;
+      const bodyEnd = bodyStart + len;
+      parts.push(JSON.stringify(buf.toString('utf8', bodyStart, bodyEnd)));
+      cursor = bodyEnd + 2;
     }
     lines.push(`*${count} ${parts.join(' ')}`);
   }
@@ -63,8 +64,21 @@ function loadBatches() {
 
 function replayOne(name, commands, tenant) {
   const list = Array.isArray(commands) ? commands : [commands];
-  const wire = Buffer.concat(list.map((command) => encodeCommand(buildOp(command, tenant))));
-  const lines = readable(wire);
+  const frames = [];
+  const lines = [];
+
+  for (const command of list) {
+    try {
+      const frame = encodeCommand(buildOp(command, tenant));
+      frames.push(frame);
+      lines.push(...readable(frame));
+    } catch (err) {
+      const code = err && err.code ? err.code : 'ERROR';
+      lines.push(`rejected ${code} ${JSON.stringify(command)}`);
+    }
+  }
+
+  const wire = Buffer.concat(frames);
 
   console.log(`== ${name} (tenant=${tenant}, commands=${list.length}) ==`);
   for (const line of lines) {

@@ -1,0 +1,12 @@
+{
+  "tables": [
+    {
+      "name": "orders",
+      "columns": [
+        {"name": "order_id", "type": "bigint", "not_null": true},
+        {"name": "note", "type": "text", "default": "n/a"},
+        {"name": "quantity", "type": "integer", "check": "quantity > 0"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+# Build output
+/ddlsieve
+/ddlsieve.exe
+/bin/
+/dist/
+/out/
+
+# Go test and coverage output
+*.test
+*.out
+coverage.txt
+coverage.html
+
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

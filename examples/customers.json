@@ -1,0 +1,14 @@
+{
+  "tables": [
+    {
+      "name": "customers",
+      "operation": "create",
+      "columns": [
+        {"name": "customer_id", "type": "string", "not_null": true},
+        {"name": "display_name", "type": "text", "comment": "shown in the UI"},
+        {"name": "tier", "type": "integer", "default": "1"},
+        {"name": "active", "type": "boolean", "default": "true"}
+      ]
+    }
+  ]
+}

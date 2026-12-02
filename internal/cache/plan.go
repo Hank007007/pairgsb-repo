@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -43,10 +44,18 @@ func New() *Cache {
 // Key derives the cache key for a request.
 func (c *Cache) Key(in KeyInput) string {
 	var b strings.Builder
-	b.WriteString(in.Metric)
+	writeField := func(field string) {
+		b.WriteString(strconv.Itoa(len(field)))
+		b.WriteByte(':')
+		b.WriteString(field)
+		b.WriteByte(';')
+	}
+	writeField(in.Metric)
+	writeField(in.PolicyVer)
 	for _, m := range in.Matchers {
-		b.WriteByte(0x1f)
-		b.WriteString(m.Value)
+		writeField(m.Key)
+		writeField(m.Op)
+		writeField(m.Value)
 	}
 	return b.String()
 }

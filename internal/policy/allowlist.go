@@ -1,6 +1,9 @@
 package policy
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Policy is the tenant policy used to decide which metrics and labels may be
 // queried and how large a selector may become.
@@ -14,10 +17,12 @@ type Policy struct {
 	SelectorByteLimit int
 }
 
-// AllowedLabel reports whether key may be used as a label filter key.
+// AllowedLabel reports whether key may be used as a label filter key. Keys
+// beginning with "__" are reserved (docs/selector-spec.md §4.1) and are
+// never allowed, even if an allow list happens to contain them.
 func (p *Policy) AllowedLabel(key string) bool {
-	if key == "__name__" {
-		return true
+	if strings.HasPrefix(key, "__") {
+		return false
 	}
 	return p.LabelAllowlist[key]
 }
@@ -29,8 +34,8 @@ func (p *Policy) AllowedMetric(name string) bool {
 
 // CheckMetric verifies that name may be selected by this tenant.
 func (p *Policy) CheckMetric(name string) error {
-	if !p.AllowedLabel(name) {
-		return fmt.Errorf("metric %q is outside the tenant allowlist", name)
+	if !p.AllowedMetric(name) {
+		return fmt.Errorf("metric %q is outside the tenant metric allowlist", name)
 	}
 	return nil
 }

@@ -1,7 +1,8 @@
 package promql
 
 import (
-	"log"
+	"fmt"
+	"regexp"
 	"strings"
 
 	"metriselect/internal/cache"
@@ -32,9 +33,31 @@ func NewBuilder(p *policy.Policy) *Builder {
 	return &Builder{Policy: p}
 }
 
-// renderMatcher renders one label filter.
+// anchorRegex wraps a raw RE2 pattern so the matcher is fully anchored
+// (docs/selector-spec.md §5.3): the rendered expression behaves like
+// ^(?:pattern)$ and matches the whole label value rather than a substring.
+func anchorRegex(pattern string) string {
+	return "^(?:" + pattern + ")$"
+}
+
+// validateRegex verifies that pattern is a valid Go regular expression (RE2
+// syntax, docs/selector-spec.md §5.3).
+func validateRegex(pattern string) error {
+	if _, err := regexp.Compile(pattern); err != nil {
+		return fmt.Errorf("invalid regular expression %q: %w", pattern, err)
+	}
+	return nil
+}
+
+// renderMatcher renders one label filter. Regex operators render the fully
+// anchored expression; the expression is then escaped as the contents of a
+// double-quoted string literal.
 func renderMatcher(m Matcher) string {
-	return m.Key + m.Op + `"` + escapeLabelValue(m.Value) + `"`
+	value := m.Value
+	if m.Op == "=~" || m.Op == "!~" {
+		value = anchorRegex(value)
+	}
+	return m.Key + m.Op + `"` + escapeLabelValue(value) + `"`
 }
 
 // renderSelector joins the rendered matchers into a complete selector.
@@ -45,33 +68,48 @@ func renderSelector(metric string, matchers []string) string {
 	return metric + "{" + strings.Join(matchers, ",") + "}"
 }
 
-// Build renders req into a query plan.
+// Build renders req into a query plan. Every rejection defined by
+// docs/selector-spec.md is returned as a non-nil error together with a zero
+// plan; a rejected request never yields a usable or partially rendered plan.
 func (b *Builder) Build(req Request) (cache.Plan, error) {
 	if err := b.Policy.CheckMatcherCount(len(req.Matchers)); err != nil {
-		log.Printf("metriselect: %v", err)
+		return cache.Plan{}, err
 	}
-	if err := b.Policy.CheckLabel(req.Metric); err != nil {
-		log.Printf("metriselect: %v", err)
+	if err := validateMetricName(req.Metric); err != nil {
+		return cache.Plan{}, err
+	}
+	if err := b.Policy.CheckMetric(req.Metric); err != nil {
+		return cache.Plan{}, err
 	}
 
 	rendered := make([]string, 0, len(req.Matchers))
-	sizes := make([]policy.SizeLabel, 0, len(req.Matchers))
 	for _, m := range req.Matchers {
 		if err := b.Policy.CheckLabel(m.Key); err != nil {
-			log.Printf("metriselect: %v", err)
+			return cache.Plan{}, err
+		}
+		if err := b.Policy.CheckOperator(m.Key, m.Op); err != nil {
+			return cache.Plan{}, err
+		}
+		if m.Op == "=~" || m.Op == "!~" {
+			if err := b.Policy.CheckRegexLength(m.Value); err != nil {
+				return cache.Plan{}, err
+			}
+			if err := validateRegex(m.Value); err != nil {
+				return cache.Plan{}, err
+			}
 		}
 		rendered = append(rendered, renderMatcher(m))
-		sizes = append(sizes, policy.SizeLabel{Key: m.Key, Op: m.Op, Value: m.Value})
 	}
 
-	plan := cache.Plan{
+	query := renderSelector(escapeMetricName(req.Metric), rendered)
+	if err := b.Policy.CheckSelectorSize(query); err != nil {
+		return cache.Plan{}, err
+	}
+
+	return cache.Plan{
 		Metric:       req.Metric,
-		Query:        renderSelector(escapeMetricName(req.Metric), rendered),
+		Query:        query,
 		MatcherCount: len(req.Matchers),
 		PolicyVer:    b.Policy.Version,
-	}
-	if _, ok := b.Policy.MaxSelectorBytes(req.Metric, sizes); !ok {
-		plan.Truncated = true
-	}
-	return plan, nil
+	}, nil
 }

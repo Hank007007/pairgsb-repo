@@ -12,8 +12,6 @@ import json
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from .normalize import coerce_number
-
 _SEQUENCE = 0
 
 
@@ -31,18 +29,6 @@ def canonical_json(document: Any) -> str:
         ensure_ascii=False,
         separators=(",", ":"),
     )
-
-
-def _reconcile(value: Any) -> Any:
-    """Re-run numeric coercion over a canonical document."""
-
-    if isinstance(value, dict):
-        return {key: _reconcile(child) for key, child in value.items()}
-    if isinstance(value, list):
-        return [_reconcile(item) for item in value]
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return coerce_number(value)
-    return value
 
 
 def persistence_identity(tenant: str, document: Any) -> str:
@@ -73,14 +59,13 @@ class Store:
 
     def put(self, tenant: str, document: Any) -> Record:
         identity = persistence_identity(tenant, document)
-        canonical = _reconcile(document)
         existing = self._records.get(identity)
         if existing is not None:
             return existing
-        serialised = canonical_json(canonical)
+        serialised = canonical_json(document)
         record = Record(
             tenant=tenant,
-            document=canonical,
+            document=document,
             identity=identity,
             sequence=_next_sequence(),
             serialised=serialised,

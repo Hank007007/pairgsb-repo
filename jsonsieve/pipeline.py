@@ -49,9 +49,9 @@ class Intake:
 
     def process(self, payload: bytes) -> Record:
         pairs: List[Tuple[str, Any]] = parse_json(payload)
-        document = self.normalizer.normalize(pairs)
+        document = self.normalizer.normalize(pairs, strict=self.strict)
         if self.schema is not None:
-            validate(pairs, self.schema)
+            validate(document, self.schema)
         return self.store.put(self._tenant(), document)
 
     def submit(self, payload: bytes) -> IntakeResult:

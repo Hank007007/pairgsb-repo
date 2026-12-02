@@ -17,21 +17,18 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .errors import SchemaError
 from .normalize import canonical_key
 from .parser import ParsedObject
 
 WILDCARD = "*"
+_MISSING = object()
 
 
 def _segments(path: str) -> List[str]:
     return [canonical_key(part) for part in path.split(".")]
-
-
-def _matches(name: str, allowed: Iterable[str]) -> bool:
-    return name in allowed or WILDCARD in allowed
 
 
 @dataclass
@@ -81,49 +78,87 @@ class TenantSchema:
     def root_keys(self) -> Set[str]:
         return set(self.tree.keys())
 
-    def required_root(self) -> Set[str]:
-        return {
-            _segments(path)[0]
-            for path in self.required
-            if len(_segments(path)) == 1
-        }
 
-    def subtree(self, segment: str) -> Dict[str, Any]:
-        return self.tree.get(segment, {})
+def validate(document: Any, schema: TenantSchema) -> None:
+    """Raise :class:`SchemaError` if ``document`` does not match ``schema``.
 
+    ``document`` may be the parser's member-pair list, a :class:`ParsedObject`,
+    or a canonical ``dict``; keys are compared in canonical form either way.
+    """
 
-def validate(pairs: List[Tuple[str, Any]], schema: TenantSchema) -> None:
-    """Raise :class:`SchemaError` if ``pairs`` does not match ``schema``."""
-
-    allowed = schema.root_keys()
-    present: Set[str] = set()
-    for key, _ in pairs:
-        name = canonical_key(key)
-        if not _matches(name, allowed):
-            raise SchemaError(f"key {name!r} is not whitelisted", path=_pointer(name))
-        present.add(name)
-
-    for name in schema.required_root():
-        if name not in present:
-            raise SchemaError(f"required key {name!r} is missing", path=_pointer(name))
-
-    for _, value in pairs:
-        _walk(value, allowed, schema)
+    members = _root_members(document)
+    _validate_object(members, schema.tree, ())
+    _check_required(members, schema.required)
 
 
-def _walk(value: Any, allowed: Set[str], schema: TenantSchema) -> None:
-    """Descend through containers, applying the object's whitelist."""
+def _root_members(document: Any) -> List[Tuple[str, Any]]:
+    members = _as_members(document)
+    if members is None:
+        return list(document)
+    return members
 
+
+def _as_members(value: Any) -> Optional[List[Tuple[str, Any]]]:
+    if isinstance(value, dict):
+        return list(value.items())
     if isinstance(value, ParsedObject):
-        for key, child in value.pairs:
-            name = canonical_key(key)
-            if name not in allowed and WILDCARD not in allowed:
-                continue
-            _walk(child, allowed, schema)
-    elif isinstance(value, list):
-        for item in value:
-            _walk(item, allowed, schema)
+        return value.pairs
+    return None
 
 
-def _pointer(name: str) -> str:
-    return "/" + name.replace("~", "~0").replace("/", "~1")
+def _validate_object(
+    members: List[Tuple[str, Any]],
+    tree: Dict[str, Any],
+    segments: Tuple[str, ...],
+) -> None:
+    """Check one object's members against its whitelist subtree."""
+
+    for key, value in members:
+        name = canonical_key(key)
+        if name in tree:
+            subtree = tree[name]
+        elif WILDCARD in tree:
+            subtree = tree[WILDCARD]
+        else:
+            raise SchemaError(
+                f"key {name!r} is not whitelisted",
+                path=_pointer([*segments, name]),
+            )
+        child = _as_members(value)
+        if child is not None:
+            # The whitelist that applies to a nested object is the subtree
+            # rooted at the path that led to it. Arrays are not objects:
+            # the whitelist does not apply to their elements.
+            _validate_object(child, subtree, (*segments, name))
+
+
+def _check_required(
+    members: List[Tuple[str, Any]], required: List[str]
+) -> None:
+    for path in required:
+        segments = _segments(path)
+        current = members
+        for depth, segment in enumerate(segments):
+            value = _MISSING
+            for key, candidate in current:
+                if canonical_key(key) == segment:
+                    value = candidate
+                    break
+            if value is _MISSING:
+                raise SchemaError(
+                    f"required key {segment!r} is missing",
+                    path=_pointer(segments[: depth + 1]),
+                )
+            if depth + 1 < len(segments):
+                current = _as_members(value)
+                if current is None:
+                    raise SchemaError(
+                        f"required key {segments[depth + 1]!r} is missing",
+                        path=_pointer(segments[: depth + 2]),
+                    )
+
+
+def _pointer(segments: List[str]) -> str:
+    return "".join(
+        "/" + segment.replace("~", "~0").replace("/", "~1") for segment in segments
+    )

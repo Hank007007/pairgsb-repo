@@ -137,7 +137,7 @@ class _Parser:
         if self._depth > MAX_DEPTH:
             raise LimitExceeded("maximum nesting depth exceeded")
         pairs: List[Tuple[str, Any]] = []
-        index = {}
+        distinct = set()
         self.skip_ws()
         if self.peek() == "}":
             self._pos += 1
@@ -150,12 +150,9 @@ class _Parser:
             self.skip_ws()
             self._expect(":")
             value = self._parse_value()
-            if key in index:
-                pairs[index[key]] = (key, value)
-            else:
-                index[key] = len(pairs)
-                pairs.append((key, value))
-            if len(index) > MAX_OBJECT_KEYS:
+            pairs.append((key, value))
+            distinct.add(key)
+            if len(distinct) > MAX_OBJECT_KEYS:
                 raise LimitExceeded("maximum keys per object exceeded")
             self.skip_ws()
             char = self.peek()
@@ -175,6 +172,8 @@ class _Parser:
     def _parse_array(self) -> List[Any]:
         self._expect("[")
         self._depth += 1
+        if self._depth > MAX_DEPTH:
+            raise LimitExceeded("maximum nesting depth exceeded")
         items: List[Any] = []
         self.skip_ws()
         if self.peek() == "]":
@@ -184,6 +183,8 @@ class _Parser:
 
         while True:
             items.append(self._parse_value())
+            if len(items) > MAX_ARRAY_ELEMENTS:
+                raise LimitExceeded("maximum array elements exceeded")
             self.skip_ws()
             char = self.peek()
             if char == ",":

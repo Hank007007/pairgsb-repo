@@ -8,14 +8,18 @@ and is preserved here.
 
 from __future__ import annotations
 
+import math
 import unicodedata
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
-from .errors import PrototypeKeyError
+from .errors import DuplicateKeyError, NumberOutOfRange, PrototypeKeyError
 from .parser import JsonNumber, ParsedObject
 
 #: Keys that must never reach a downstream JavaScript consumer.
 RESERVED_KEYS = frozenset({"__proto__", "constructor", "prototype"})
+
+#: Inclusive bound for integer acceptance (docs/intake-schema.md section 2.4).
+MAX_SAFE_INTEGER = 2**53 - 1
 
 
 def canonical_key(key: str) -> str:
@@ -24,62 +28,130 @@ def canonical_key(key: str) -> str:
     return unicodedata.normalize("NFKC", key)
 
 
-def coerce_number(value: Any) -> Any:
+def pointer(segments: Sequence[str]) -> str:
+    """RFC 6901 JSON Pointer for a path of key segments."""
+
+    return "".join(
+        "/" + segment.replace("~", "~0").replace("/", "~1") for segment in segments
+    )
+
+
+def coerce_number(value: Any, *, path: str | None = None) -> Any:
     """Turn a numeric literal into its runtime value.
 
-    Integer literals stay integers; float literals become binary64 floats.
-    Values that are already runtime numbers are returned as they are, apart
-    from the integral-float and non-finite adjustments applied here.
+    Integer literals stay integers and must lie within the inclusive range
+    ``-MAX_SAFE_INTEGER .. MAX_SAFE_INTEGER``. Float literals become finite
+    binary64 floats; a literal that overflows binary64 is rejected, one that
+    underflows becomes zero. Negative zero canonicalises to positive zero,
+    and a float is never re-typed as an integer, so running this over an
+    already coerced value is idempotent.
     """
 
     if isinstance(value, JsonNumber):
         if value.is_float:
-            return float(value.text)
-        return int(value.text)
+            result = float(value.text)
+            if not math.isfinite(result):
+                raise NumberOutOfRange(
+                    "float literal cannot be represented as binary64", path=path
+                )
+            return 0.0 if result == 0 else result
+        result = int(value.text)
+        if abs(result) > MAX_SAFE_INTEGER:
+            raise NumberOutOfRange(
+                "integer literal is outside the accepted range", path=path
+            )
+        return result
     if isinstance(value, bool):
         return value
     if isinstance(value, float):
-        if value != value or value in (float("inf"), float("-inf")):
-            return None
-        if value.is_integer():
-            return int(value)
+        if not math.isfinite(value):
+            raise NumberOutOfRange("non-finite float value", path=path)
+        return 0.0 if value == 0 else value
+    if isinstance(value, int):
+        if abs(value) > MAX_SAFE_INTEGER:
+            raise NumberOutOfRange(
+                "integer value is outside the accepted range", path=path
+            )
+        return value
     return value
 
 
 class Normalizer:
-    """Produces the canonical document from parsed member pairs."""
+    """Produces the canonical document from parsed member pairs.
 
-    def normalize(self, pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
-        return self._normalize_object(pairs)
+    The stages run as whole-document passes in the order fixed by
+    ``docs/normalize.md`` section 4.1: canonical keys and duplicate
+    detection, then the reserved-key policy, then number coercion.
+    """
 
-    # -- internals ------------------------------------------------------
+    def normalize(
+        self, pairs: List[Tuple[str, Any]], *, strict: bool = False
+    ) -> Dict[str, Any]:
+        collapsed = self._canonicalise_object(pairs, strict, ())
+        self._reject_reserved_keys(collapsed, ())
+        return self._coerce_numbers(collapsed, ())
 
-    def _normalize_object(self, pairs: Iterable[Tuple[str, Any]]) -> Dict[str, Any]:
+    # -- stage 2: canonical keys and duplicate detection -----------------
+
+    def _canonicalise_object(
+        self,
+        pairs: List[Tuple[str, Any]],
+        strict: bool,
+        segments: Tuple[str, ...],
+    ) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
         for key, value in pairs:
             name = canonical_key(key)
-            out[name] = self._normalize_value(value)
+            if name in out and strict:
+                raise DuplicateKeyError(
+                    f"duplicate key {name!r}",
+                    path=pointer([*segments, name]),
+                )
+            # Lenient mode: the last occurrence supplies the value while the
+            # first occurrence supplies the position in the canonical output.
+            out[name] = self._canonicalise_value(value, strict, (*segments, name))
         return out
 
-    def _normalize_value(self, value: Any) -> Any:
+    def _canonicalise_value(
+        self, value: Any, strict: bool, segments: Tuple[str, ...]
+    ) -> Any:
         if isinstance(value, ParsedObject):
-            return self._normalize_object(value.pairs)
+            return self._canonicalise_object(value.pairs, strict, segments)
         if isinstance(value, list):
-            return [self._normalize_value(item) for item in value]
-        if isinstance(value, JsonNumber):
-            return coerce_number(value)
+            return [
+                self._canonicalise_value(item, strict, (*segments, str(index)))
+                for index, item in enumerate(value)
+            ]
         return value
 
-    def _apply_key_policy(self, value: Any) -> None:
-        """Reject reserved keys anywhere in an already-normalised value."""
+    # -- stage 3: reserved keys ------------------------------------------
 
+    def _reject_reserved_keys(self, value: Any, segments: Tuple[str, ...]) -> None:
         if isinstance(value, dict):
             for key, child in value.items():
                 if key in RESERVED_KEYS:
                     raise PrototypeKeyError(
-                        f"reserved key {key!r} is not accepted", path=key
+                        f"reserved key {key!r} is not accepted",
+                        path=pointer([*segments, key]),
                     )
-                self._apply_key_policy(child)
+                self._reject_reserved_keys(child, (*segments, key))
         elif isinstance(value, list):
-            for item in value:
-                self._apply_key_policy(item)
+            for index, item in enumerate(value):
+                self._reject_reserved_keys(item, (*segments, str(index)))
+
+    # -- stage 4: numbers -------------------------------------------------
+
+    def _coerce_numbers(self, value: Any, segments: Tuple[str, ...]) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: self._coerce_numbers(child, (*segments, key))
+                for key, child in value.items()
+            }
+        if isinstance(value, list):
+            return [
+                self._coerce_numbers(item, (*segments, str(index)))
+                for index, item in enumerate(value)
+            ]
+        if isinstance(value, JsonNumber):
+            return coerce_number(value, path=pointer(segments))
+        return value

@@ -19,10 +19,34 @@ export class PointerError extends Error {
 /**
  * Decode a single reference token into its segment text.
  *
- * Applies the two escape sequences defined by the format.
+ * Applies the two escape sequences defined by the format in a single
+ * left-to-right scan (§2.2): `~1` becomes `/` and `~0` becomes `~`.
+ * Because each tilde is consumed exactly once, `~01` decodes to the literal
+ * text `~1` rather than `/`. Any tilde not followed by `0` or `1`
+ * (including `~~`, a trailing `~`, or `~2`) is a syntax error (§2.1).
  */
 export function decodeSegment(token) {
-  return token.replace(/~0/g, '~').replace(/~1/g, '/');
+  let result = '';
+  for (let i = 0; i < token.length; i += 1) {
+    const char = token[i];
+    if (char !== '~') {
+      result += char;
+      continue;
+    }
+    const next = token[i + 1];
+    if (next === '1') {
+      result += '/';
+    } else if (next === '0') {
+      result += '~';
+    } else {
+      throw new PointerError(
+        `invalid escape sequence in reference token: "${token}"`,
+        { token },
+      );
+    }
+    i += 1;
+  }
+  return result;
 }
 
 /**
@@ -43,19 +67,35 @@ export function parsePointer(pointer) {
   }
 
   const tokens = pointer.split('/').slice(1);
-  return tokens.map((token) => decodeSegment(token));
+  try {
+    return tokens.map((token) => decodeSegment(token));
+  } catch (error) {
+    if (error instanceof PointerError) {
+      throw new PointerError(error.message, { pointer, token: error.token });
+    }
+    throw error;
+  }
 }
 
 /**
  * Interpret a decoded segment as an array index.
  *
  * Returns the numeric index. Throws a `PointerError` for values that do not
- * denote a position in an array.
+ * denote a position in an array (§3.1): only canonical decimal digit strings
+ * are accepted (the sole `0` carries no leading zero), and the value must fit
+ * in the safe integer range. The append marker `-` is not an index and is
+ * rejected here; callers implementing `add` handle it separately.
  */
 export function segmentToIndex(segment) {
-  const asNumber = Number(segment);
-  if (!Number.isInteger(asNumber) || asNumber < 0) {
+  if (typeof segment !== 'string' || !/^(0|[1-9][0-9]*)$/.test(segment)) {
     throw new PointerError(`array index is not a valid integer: "${segment}"`, { token: segment });
   }
-  return asNumber;
+  const index = Number(segment);
+  if (!Number.isSafeInteger(index)) {
+    throw new PointerError(
+      `array index is outside the safe integer range: "${segment}"`,
+      { token: segment },
+    );
+  }
+  return index;
 }

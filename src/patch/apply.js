@@ -19,12 +19,41 @@ function hasOwn(target, key) {
   return Object.prototype.hasOwnProperty.call(target, key);
 }
 
+export function deepEqual(left, right) {
+  if (Object.is(left, right)) return true;
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
+    return false;
+  }
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((value, index) => deepEqual(value, right[index]));
+  }
+  if (Array.isArray(right)) return false;
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every(
+    (key) => hasOwn(right, key) && deepEqual(left[key], right[key]),
+  );
+}
+
 function segmentsEqualPrefix(prefix, full) {
-  if (prefix.length > full.length) return false;
+  // Strict prefix only: an equal-length, equal-sequence pair is the same
+  // location rather than an ancestor and is handled by callers separately.
+  if (prefix.length >= full.length) return false;
   for (let i = 0; i < prefix.length; i += 1) {
     if (prefix[i] !== full[i]) return false;
   }
   return true;
+}
+
+function arrayInsertIndex(segment, length, op) {
+  if (segment === '-') return length;
+  const index = segmentToIndex(segment);
+  if (index > length) {
+    fail(`array index ${index} is out of bounds`, op);
+  }
+  return index;
 }
 
 function fail(message, op, path) {
@@ -74,10 +103,7 @@ function applyAdd(doc, op) {
   }
   const { parent, key } = resolveParent(doc, segments, op);
   if (Array.isArray(parent)) {
-    const index = segmentToIndex(key);
-    if (index > parent.length) {
-      fail(`array index ${index} is out of bounds`, op);
-    }
+    const index = arrayInsertIndex(key, parent.length, op);
     parent.splice(index, 0, op.value);
     return doc;
   }
@@ -136,18 +162,50 @@ function applyMove(doc, op) {
   }
   const fromSegments = parsePointer(op.from);
   const pathSegments = parsePointer(op.path);
-  if (segmentsEqualPrefix(fromSegments, pathSegments)) {
+  const sameLocation =
+    fromSegments.length === pathSegments.length &&
+    fromSegments.every((segment, i) => segment === pathSegments[i]);
+  if (sameLocation || segmentsEqualPrefix(fromSegments, pathSegments)) {
     fail('a value cannot be moved into itself or one of its descendants', op);
+  }
+  const fromParentSegments = fromSegments.slice(0, -1);
+  const sameArray =
+    fromSegments.length === pathSegments.length &&
+    fromSegments.length > 0 &&
+    fromParentSegments.every((segment, i) => segment === pathSegments[i]);
+  let originalLength;
+  if (sameArray) {
+    const originalParent = readAtPath(doc, fromParentSegments, op);
+    if (Array.isArray(originalParent)) {
+      originalLength = originalParent.length;
+    }
   }
   const value = readAtPath(doc, fromSegments, op);
   const withoutSource = applyRemove(doc, { ...op, path: op.from });
+  if (sameArray) {
+    const { parent, key } = resolveParent(withoutSource, pathSegments, op);
+    if (Array.isArray(parent) && originalLength !== undefined) {
+      const fromIndex = segmentToIndex(fromSegments[fromSegments.length - 1]);
+      let targetIndex;
+      if (key === '-') {
+        // Append marker: insert after every remaining element, no shift.
+        targetIndex = parent.length;
+      } else {
+        const numericTarget = segmentToIndex(key);
+        if (numericTarget > originalLength) {
+          fail(`array index ${numericTarget} is out of bounds`, op);
+        }
+        targetIndex = numericTarget;
+        // §6.1: removing the earlier element shifts the target left by one.
+        if (fromIndex < numericTarget) {
+          targetIndex -= 1;
+        }
+      }
+      parent.splice(targetIndex, 0, value);
+      return withoutSource;
+    }
+  }
   return applyAdd(withoutSource, { ...op, value });
-}
-
-function shallowClone(value) {
-  if (Array.isArray(value)) return value.slice();
-  if (isObject(value)) return { ...value };
-  return value;
 }
 
 function applyCopy(doc, op) {
@@ -156,14 +214,25 @@ function applyCopy(doc, op) {
   }
   const fromSegments = parsePointer(op.from);
   const pathSegments = parsePointer(op.path);
-  if (segmentsEqualPrefix(fromSegments, pathSegments)) {
+  const sameLocation =
+    fromSegments.length === pathSegments.length &&
+    fromSegments.every((segment, i) => segment === pathSegments[i]);
+  if (sameLocation || segmentsEqualPrefix(fromSegments, pathSegments)) {
     fail('a value cannot be copied into itself or one of its descendants', op);
   }
   const value = readAtPath(doc, fromSegments, op);
-  return applyAdd(doc, { ...op, value: shallowClone(value) });
+  return applyAdd(doc, { ...op, value: deepClone(value) });
 }
 
-function applyTest(doc, _op) {
+function applyTest(doc, op) {
+  if (!hasOwn(op, 'value')) {
+    fail('test operation requires a value', op);
+  }
+  const segments = parsePointer(op.path);
+  const actual = readAtPath(doc, segments, op);
+  if (!deepEqual(actual, op.value)) {
+    fail('test operation failed: value does not match', op);
+  }
   return doc;
 }
 

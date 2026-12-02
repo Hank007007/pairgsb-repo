@@ -10,18 +10,36 @@
  * writable root are protected and must be rejected.
  */
 
+import { parsePointer } from '../pointer/parse.js';
 import { PatchError } from '../errors.js';
 
 /**
- * Compare a target path against the configured writable roots.
+ * Compare a target path against the configured writable roots (§5.2, §5.4).
  *
- * `path` is the pointer text carried by the patch operation. Returns true when
- * the target falls inside at least one writable root.
+ * Comparison runs on the decoded segment sequences, never on the raw pointer
+ * text: a segment containing a decoded `/` (from `~1`) stays one segment, and
+ * `specXxx` does not match the `spec` root. A pointer that fails to parse is
+ * treated as not writable. Returns true when the target falls inside at least
+ * one writable root.
  */
 export function isAllowed(path, roots) {
   if (typeof path !== 'string') return false;
+  let targetSegments;
+  try {
+    targetSegments = parsePointer(path);
+  } catch {
+    return false;
+  }
   for (const root of roots) {
-    if (path.startsWith(root)) {
+    if (typeof root !== 'string') continue;
+    let rootSegments;
+    try {
+      rootSegments = parsePointer(root);
+    } catch {
+      continue;
+    }
+    if (rootSegments.length > targetSegments.length) continue;
+    if (rootSegments.every((segment, i) => segment === targetSegments[i])) {
       return true;
     }
   }

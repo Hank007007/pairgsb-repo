@@ -1,0 +1,14 @@
+{
+  "name": "pointermolt",
+  "version": "0.1.0",
+  "description": "Change executor for configuration sync: parses JSON Pointers, authorizes field-level writes, and applies JSON Patch operations atomically.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "UNLICENSED"
+}

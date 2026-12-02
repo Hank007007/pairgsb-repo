@@ -1,0 +1,22 @@
+# Small alias graph using merge keys.
+common_env: &common_env
+  LOG_LEVEL: debug
+  REGION: eu-west-1
+
+probes: &probes
+  - name: http
+    port: 9090
+    protocol: TCP
+
+name: checkout
+namespace: staging
+replicas: 2
+labels:
+  team: payments
+containers:
+  - name: api
+    image: registry.internal/checkout-api:1.4.2
+    env:
+      <<: *common_env
+      LOG_LEVEL: info
+    ports: *probes

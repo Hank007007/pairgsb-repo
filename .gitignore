@@ -1,0 +1,24 @@
+# Build output
+/bin/
+/dist/
+/cmd/load/load
+/cmd/load/load.exe
+*.exe
+*.test
+*.out
+
+# Go tooling caches and coverage
+/.cache/
+/coverage/
+coverage.txt
+coverage.out
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local scratch space
+/_scratch/

@@ -1,0 +1,14 @@
+# Environment overlay for production-like clusters.
+replicas: 6
+labels:
+  team: checkout
+  env: prod
+annotations:
+  owner: checkout-oncall
+containers:
+  - name: api
+    image: registry.internal/checkout-api:1.4.2-prod
+    env:
+      LOG_LEVEL: warn
+    resources:
+      cpu_limit: "2"

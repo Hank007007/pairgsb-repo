@@ -2,8 +2,7 @@
 //
 // Every comparison here decides whether the server may send a user agent to a
 // client-controlled location, so it is a security boundary. The rules are in
-// docs/redirect-uri.md. Registered URIs are exact strings; registrations never
-// contain patterns.
+// docs/redirect-uri.md.
 
 /**
  * Parse a URI string, returning undefined when it is not a valid absolute URI.

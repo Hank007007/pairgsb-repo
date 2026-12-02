@@ -1,9 +1,8 @@
 // Authorization code storage.
 //
-// A code is a short-lived, single-use credential. The record stores the
-// context in which it was issued so that the token endpoint can bind a
-// redemption to that context. The storage layout below is fixed: other modules
-// read these fields as-is.
+// The record stores the context in which a code was issued so that other
+// modules can bind later operations to it. The storage layout below is fixed:
+// other modules read these fields as-is.
 
 import { randomBytes } from 'node:crypto';
 

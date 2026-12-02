@@ -1,11 +1,8 @@
 // OAuth error representations for the authorization endpoint.
 //
-// Two channels exist (see docs/authorize-spec.md §3):
-//
-//   * an untrusted redirect target must never be redirected to; the error is
-//     returned to the user agent as a JSON body with HTTP 400;
-//   * once the redirect target is trusted, every later error is delivered to
-//     the client by redirecting to the registered redirect URI.
+// Two response channels exist (see docs/authorize-spec.md §3): a JSON body for
+// the user agent, and a redirect to a client endpoint. Which one applies is
+// decided by the caller based on whether the redirect target is trusted.
 //
 // The shape of the objects returned here is part of the interface between the
 // authorize handler and the HTTP layer and is consumed as-is.
@@ -79,12 +76,17 @@ export function redirectResponse(location) {
  * @returns {string}
  */
 export function buildRedirectLocation(base, params) {
-  const url = new URL(base);
-  for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === null || value === '') {
-      continue;
-    }
-    url.searchParams.set(key, value);
+  const separator = base.includes('?') ? '&' : '?';
+  const encoded = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+  if (!encoded) {
+    return base;
   }
-  return url.toString();
+  const hashIndex = base.indexOf('#');
+  if (hashIndex !== -1) {
+    return `${base.slice(0, hashIndex)}${separator}${encoded}${base.slice(hashIndex)}`;
+  }
+  return `${base}${separator}${encoded}`;
 }

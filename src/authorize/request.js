@@ -82,7 +82,6 @@ export function resolveScopes(client, rawScope) {
  * @returns {string|undefined} an error description when invalid
  */
 export function requirePkce(codeChallenge, codeChallengeMethod) {
-  // Only a request that carries a challenge has its method inspected.
   if (codeChallenge === undefined) {
     return undefined;
   }

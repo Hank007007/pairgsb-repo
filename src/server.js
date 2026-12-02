@@ -8,6 +8,7 @@ import { handleAuthorize, handleConsentSubmission } from './authorize/handler.js
 import { redeem } from './token/redeem.js';
 import { createSession, destroySession, getSession } from './sessions.js';
 import { getClient } from './clients.js';
+import { escapeHtml } from './authorize/page.js';
 
 const SESSION_COOKIE = 'cg_session';
 const DEFAULT_PORT = 3000;
@@ -24,7 +25,11 @@ function readSessionId(header) {
   for (const part of header.split(';')) {
     const [name, ...rest] = part.trim().split('=');
     if (name === SESSION_COOKIE) {
-      return decodeURIComponent(rest.join('='));
+      try {
+        return decodeURIComponent(rest.join('='));
+      } catch {
+        return undefined;
+      }
     }
   }
   return undefined;
@@ -105,8 +110,11 @@ async function route(req, res) {
     }
     const created = createSession(user);
     const returnTo = url.searchParams.get('return_to');
+    const safeReturn = returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//')
+      ? returnTo
+      : '/';
     const cookie = `${SESSION_COOKIE}=${encodeURIComponent(created.id)}; HttpOnly; Path=/; SameSite=Lax`;
-    redirect(res, returnTo && returnTo.startsWith('/') ? returnTo : '/', cookie);
+    redirect(res, safeReturn, cookie);
     return;
   }
 
@@ -122,9 +130,9 @@ async function route(req, res) {
     const clients = ['demo-public', 'demo-confidential']
       .map((id) => getClient(id))
       .filter(Boolean)
-      .map((client) => `<li><code>${client.client_id}</code> — ${client.redirect_uris.join(', ')}</li>`)
+      .map((client) => `<li><code>${escapeHtml(client.client_id)}</code> — ${escapeHtml(client.redirect_uris.join(', '))}</li>`)
       .join('');
-    const who = session ? `signed in as <strong>${session.user_id}</strong>` : 'not signed in';
+    const who = session ? `signed in as <strong>${escapeHtml(session.user_id)}</strong>` : 'not signed in';
     send(res, {
       status: 200,
       headers: { 'content-type': 'text/html; charset=utf-8' },

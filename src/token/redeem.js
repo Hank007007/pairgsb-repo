@@ -1,8 +1,7 @@
 // Token endpoint: authorization code redemption.
 //
-// The code is a bearer-style grant. Redemption must confirm that the request
-// presenting the code is the same context the code was issued to. See
-// docs/token-spec.md.
+// A code presented here is looked up and its record used to produce a token
+// response. See docs/token-spec.md for the contract.
 
 import { getCode } from '../authorize/code.js';
 

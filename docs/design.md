@@ -63,18 +63,15 @@ method, the prompt directives, the state value, and the redirect URI to use.
 The validation order is fixed: redirect-target trust, then response type, then
 PKCE, then scope. The first failure decides the response. The untrusted case
 produces a JSON response and no redirect; a trusted failure produces a redirect
-with `state` preserved. PKCE enforcement depends on the registered client type,
-not on whether the request happened to include a challenge.
+with `state` preserved. PKCE requirements are defined in
+`docs/authorize-spec.md` §5.
 
 ### 2.4 `src/authorize/redirect.js`
 
 Implements `docs/redirect-uri.md`. Given a client's registered URIs and a
 submitted URI, it answers match / no match. The comparison is a security
-boundary: treating it as a string-prefix test, a path-prefix test, or a
-host-alias test turns the endpoint into an open redirector. The single
-exception is the loopback port rule, and it covers only a differing port on
-the same loopback host literal, and only when the registration itself omitted
-a port.
+boundary: a loose comparison turns the endpoint into an open redirector. The
+single exception is the loopback port rule described in that document.
 
 The matcher answers a boolean and never leaks registration contents into a
 user-facing error.
@@ -107,7 +104,6 @@ The decision depends on scope coverage (§7.3), not on mere existence of a
 record. `prompt=consent` forces approval; `prompt=login` requires
 re-authentication first. A request for a wider scope than was approved must
 not be granted silently.
-
 Recording approval stores the user, the client, and the approved scope set.
 
 ### 2.7 `src/authorize/code.js`

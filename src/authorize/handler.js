@@ -7,7 +7,7 @@
 import { validate } from './request.js';
 import { needsConsent, recordConsent } from './consent.js';
 import { issueCode } from './code.js';
-import { redirectResponse, redirectError, buildRedirectLocation, jsonError } from './errors.js';
+import { redirectResponse, redirectError, buildRedirectLocation } from './errors.js';
 import { renderConsentPage } from './page.js';
 
 /**
@@ -179,5 +179,3 @@ function buildReturnTo(request, options = {}) {
   }
   return `${url.pathname}${url.search}`;
 }
-
-export { jsonError };

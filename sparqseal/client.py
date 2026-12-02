@@ -35,7 +35,7 @@ def _http_transport(query: str) -> list[dict[str, str]]:
 def search(filters, dataset: str = DEFAULT_DATASET, *, transport=None, cache=None):
     """执行一次搜索，命中缓存时直接返回已保存的结果行。"""
     query = compile_query(filters, dataset)
-    key = cache_key(filters)
+    key = cache_key(filters, dataset)
 
     store = _default_cache if cache is None else cache
     cached = store.get(key)

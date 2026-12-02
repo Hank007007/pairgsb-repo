@@ -55,13 +55,22 @@ def validate_iri(value: str) -> str:
         raise CompileError(f"IRI has an invalid host: {value!r}")
 
     for ch in value:
-        if ch in _FORBIDDEN_CHARS or ch.isspace() or ord(ch) < 0x20:
+        codepoint = ord(ch)
+        if (
+            ch in _FORBIDDEN_CHARS
+            or ch.isspace()
+            or codepoint < 0x20
+            or codepoint == 0x7F
+            or 0x80 <= codepoint <= 0x9F
+        ):
             raise CompileError(f"IRI contains a forbidden character: {value!r}")
     return value
 
 
 def normalize_datatype(datatype: str) -> str:
     """把 xsd:foo 展开为完整 IRI，其他形式原样返回。"""
+    if not isinstance(datatype, str):
+        raise CompileError(f"invalid datatype: {datatype!r}")
     if datatype.startswith("xsd:"):
         return XSD_NAMESPACE + datatype[len("xsd:"):]
     return datatype
@@ -69,6 +78,8 @@ def normalize_datatype(datatype: str) -> str:
 
 def is_allowed_datatype(datatype: str) -> bool:
     """判断 datatype 是否在白名单内。"""
+    if not isinstance(datatype, str) or not datatype:
+        return False
     return normalize_datatype(datatype) in ALLOWED_DATATYPES
 
 

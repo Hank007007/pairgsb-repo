@@ -27,26 +27,20 @@ class Filter:
 
 def _reference(name: str) -> str:
     """把属性或类型名写成 IRI 引用。"""
+    if not isinstance(name, str) or not name:
+        raise CompileError(f"invalid IRI or prefixed name: {name!r}")
     if "://" in name:
-        return iri.encode(name)
+        return iri.encode(policy.validate_iri(name))
     return prefix.qualify(name)
 
 
 def _encode_literal(value: object, datatype: str | None) -> str:
     text = literal.encode_value(value)
     if datatype:
-        text += "^^<" + datatype + ">"
+        if not policy.is_allowed_datatype(datatype):
+            raise CompileError(f"unsupported datatype: {datatype!r}")
+        text += "^^<" + policy.normalize_datatype(datatype) + ">"
     return text
-
-
-def _raw_size(item: Filter) -> int:
-    """条件在进入编译前的字符规模，用于预算估算。"""
-    size = len(str(item.value)) + len(item.property) + len(item.operator)
-    if item.entity_type:
-        size += len(item.entity_type)
-    if item.datatype:
-        size += len(item.datatype)
-    return size
 
 
 def compile_filter(item: Filter) -> str | None:
@@ -69,8 +63,8 @@ def compile_query(filters, dataset: str = DEFAULT_DATASET) -> str:
     """编译条件序列，返回一条 SELECT 查询文本。"""
     type_patterns: list[str] = []
     clauses: list[str] = []
-    raw_size = len(dataset)
     seen_types: set[str] = set()
+    dataset_ref = iri.encode(policy.validate_iri(dataset))
 
     for item in filters:
         if item.entity_type and item.entity_type not in seen_types:
@@ -81,20 +75,21 @@ def compile_query(filters, dataset: str = DEFAULT_DATASET) -> str:
         clause = compile_filter(item)
         if clause is not None:
             clauses.append("    " + clause)
-        raw_size += _raw_size(item)
-
-    if raw_size > QUERY_BYTE_BUDGET:
-        raise CompileError(
-            f"query exceeds budget: {raw_size} > {QUERY_BYTE_BUDGET} characters"
-        )
 
     lines = [
         "SELECT ?s ?p ?o",
         "WHERE {",
-        "  GRAPH " + iri.encode(dataset) + " {",
+        "  GRAPH " + dataset_ref + " {",
         "    ?s ?p ?o .",
     ]
     lines.extend(type_patterns)
     lines.extend(clauses)
     lines.extend(["  }", "}"])
-    return "\n".join(lines) + "\n"
+    query = "\n".join(lines) + "\n"
+
+    byte_size = len(query.encode("utf-8"))
+    if byte_size > QUERY_BYTE_BUDGET:
+        raise CompileError(
+            f"query exceeds budget: {byte_size} > {QUERY_BYTE_BUDGET} bytes"
+        )
+    return query

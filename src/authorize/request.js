@@ -2,9 +2,7 @@
 //
 // The endpoint handles GET /authorize?<query>. This module turns the raw query
 // into a structured request and applies the validation sequence in
-// docs/authorize-spec.md §3.1. It distinguishes untrusted redirect targets
-// (which must never be redirected to) from errors that may be returned to the
-// client's redirect endpoint.
+// docs/authorize-spec.md §3.
 
 import { getClient } from '../clients.js';
 import { getSession } from '../sessions.js';
@@ -116,13 +114,10 @@ export function requirePkce(codeChallenge, codeChallengeMethod) {
  *
  * Returns one of:
  *   { ok: true, request }         — proceed to consent and code issuance
- *   { ok: false, untrusted, error, ... }
- *                                 — the redirect target cannot be trusted
  *   { ok: false, redirect_uri, error, ... }
  *                                 — an OAuth error to surface to the request
  *
- * The caller turns `error` into an HTTP response. For an untrusted request the
- * error is not addressed to the client's endpoint.
+ * The caller turns `error` into an HTTP response.
  *
  * @param {URLSearchParams} params
  * @param {{ sessionId?: string, currentLocation?: string }} [context]
@@ -142,7 +137,6 @@ export function validate(params, context = {}) {
   if (!client || !matched) {
     return {
       ok: false,
-      untrusted: true,
       error: redirectError(currentLocation, 'invalid_request', 'The request could not be processed.'),
       redirect_uri: currentLocation,
     };

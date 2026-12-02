@@ -1,0 +1,12 @@
+[project]
+name = "rotorch"
+version = "0.1.0"
+description = "Internal credential rotation orchestrator"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["rotorch*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -49,12 +49,21 @@ def validate_path(path: str) -> None:
 
     if not isinstance(path, str):
         raise InvalidFieldError(f"field path must be a string: {path!r}")
-    parts = path.split(".")
-    if parts[0] not in ROOTS:
-        raise InvalidFieldError(f"field is not available in templates: {path}")
+    if not is_well_formed(path) or path not in FIELD_WHITELIST:
+        raise InvalidFieldError(
+            f"field path is not available in templates: {path!r}"
+        )
 
 
-def _lookup(context: Mapping[str, Any], path: str) -> Any:
+def lookup(context: Mapping[str, Any], path: str) -> Any:
+    """Read *path* from *context* using mapping access only.
+
+    Resolution never falls back to Python attribute access: object
+    attributes, methods and class metadata are not template data. A missing
+    segment or a non-mapping intermediate value raises
+    :class:`InvalidFieldError`.
+    """
+
     value: Any = context
     for part in path.split("."):
         if isinstance(value, Mapping):
@@ -63,11 +72,13 @@ def _lookup(context: Mapping[str, Any], path: str) -> Any:
                 continue
             except KeyError:
                 pass
-        value = getattr(value, part)
+        raise InvalidFieldError(
+            f"field path {path!r} cannot be resolved at segment {part!r}"
+        )
     return value
 
 
-def lookup(context: Mapping[str, Any], path: str) -> Any:
-    """Read *path* from *context*."""
+def _lookup(context: Mapping[str, Any], path: str) -> Any:
+    """Backwards-compatible alias for :func:`lookup`."""
 
-    return _lookup(context, path)
+    return lookup(context, path)

@@ -5,12 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .errors import OutputTooLargeError
-from .fields import _lookup
-from .limits import MAX_OUTPUT_BYTES, byte_length
+from .errors import TemplateSyntaxError
+from .fields import lookup, validate_path
+from .limits import check_size
 from .template import Template, parse
-
-MAX_EXPANSION_PASSES = 8
 
 
 def _as_text(value: Any) -> str:
@@ -19,42 +17,35 @@ def _as_text(value: Any) -> str:
     return str(value)
 
 
-def _render_once(template: Template | str, context: Mapping[str, Any]) -> str:
+def render(template: Template | str, context: Mapping[str, Any]) -> str:
+    """Render *template* with *context* and return the body text.
+
+    Parsing happens first (syntax errors raise :class:`TemplateSyntaxError`
+    before any field is read). Every placeholder path is then checked against
+    the path grammar and the whitelist (:class:`InvalidFieldError`). The
+    substitution is a single pass: field values are inserted verbatim and are
+    never parsed as template text. Finally the rendered body is measured
+    against the output budget (:class:`OutputTooLargeError`).
+    """
+
     if isinstance(template, str):
         template = parse(template)
-
-    if byte_length(template.source) > MAX_OUTPUT_BYTES:
-        raise OutputTooLargeError(
-            f"template is {byte_length(template.source)} bytes, "
-            f"budget is {MAX_OUTPUT_BYTES} bytes"
+    elif not isinstance(template, Template):
+        raise TemplateSyntaxError(
+            f"template must be text or a Template, got {type(template).__name__}"
         )
+
+    for kind, path in template.tokens:
+        if kind == "field":
+            validate_path(path)
 
     parts: list[str] = []
     for kind, value in template.tokens:
         if kind == "text":
             parts.append(value)
         else:
-            parts.append(_as_text(_lookup(context, value)))
+            parts.append(_as_text(lookup(context, value)))
 
     body = "".join(parts)
-    return body.replace("{{", "{").replace("}}", "}")
-
-
-def render(template: Template | str, context: Mapping[str, Any]) -> str:
-    """Render *template* with *context* and return the body text."""
-
-    expanded = _render_once(template, context)
-
-    # A rendered body may itself contain stored snippets, so keep resolving
-    # until the text is stable.
-    for _ in range(MAX_EXPANSION_PASSES):
-        if "{" not in expanded and "}" not in expanded:
-            break
-        try:
-            following = _render_once(expanded, context)
-        except Exception:
-            break
-        if following == expanded:
-            break
-        expanded = following
-    return expanded
+    check_size(body)
+    return body

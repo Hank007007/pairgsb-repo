@@ -37,12 +37,12 @@ def parse(source: str) -> Template:
 
     while pos < length:
         if source.startswith("{{", pos):
-            literal.append("{{")
+            literal.append("{")
             pos += 2
             continue
 
         if source.startswith("}}", pos):
-            literal.append("}}")
+            literal.append("}")
             pos += 2
             continue
 
@@ -55,12 +55,24 @@ def parse(source: str) -> Template:
                     f"unclosed placeholder starting at offset {pos}"
                 )
             field = source[pos + 1 : end].strip()
+            if "{" in source[pos + 1 : end]:
+                raise TemplateSyntaxError(
+                    f"unexpected '{{' inside placeholder starting at offset {pos}"
+                )
+            if end + 1 < length and source[end + 1] == "}":
+                raise TemplateSyntaxError(
+                    f"placeholder at offset {pos} is followed by an unmatched "
+                    f"closing brace run at offset {end}"
+                )
             if not field:
                 raise TemplateSyntaxError(f"empty placeholder at offset {pos}")
             flush()
             tokens.append(("field", field))
             pos = end + 1
             continue
+
+        if char == "}":
+            raise TemplateSyntaxError(f"unmatched '}}' at offset {pos}")
 
         literal.append(char)
         pos += 1

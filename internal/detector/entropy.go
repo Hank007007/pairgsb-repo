@@ -1,8 +1,10 @@
 package detector
 
 import (
+	"encoding/base64"
 	"math"
 	"regexp"
+	"strings"
 )
 
 // EntropyConfig controls the high-entropy candidate rule.
@@ -26,7 +28,7 @@ func DefaultEntropyConfig() EntropyConfig {
 	}
 }
 
-var base64Candidate = regexp.MustCompile(`[A-Za-z0-9+/_-]{16,}={0,2}`)
+var base64Candidate = regexp.MustCompile(`[A-Za-z0-9+/_-]+={0,2}`)
 
 // ShannonBits reports the Shannon entropy of data in bits per byte.
 //
@@ -112,6 +114,9 @@ func NewEntropyDetector(cfg EntropyConfig) *EntropyDetector {
 	if cfg.Threshold <= 0 {
 		cfg.Threshold = DefaultEntropyConfig().Threshold
 	}
+	if len(cfg.Prefixes) == 0 {
+		cfg.Prefixes = DefaultEntropyConfig().Prefixes
+	}
 	return &EntropyDetector{cfg: cfg}
 }
 
@@ -125,7 +130,11 @@ func (d *EntropyDetector) Config() EntropyConfig { return d.cfg }
 func (d *EntropyDetector) Scan(data []byte, lines LineIndex) []Secret {
 	var out []Secret
 	for _, c := range candidates(data, d.cfg, lines) {
-		score := ShannonBits([]byte(c.text))
+		decoded, ok := decodeEntropyInput(c.text, d.cfg.Prefixes)
+		if !ok {
+			continue
+		}
+		score := ShannonBits(decoded)
 		if score < d.cfg.Threshold {
 			continue
 		}
@@ -139,4 +148,47 @@ func (d *EntropyDetector) Scan(data []byte, lines LineIndex) []Secret {
 		})
 	}
 	return out
+}
+
+// decodeEntropyInput strips a known credential prefix from the candidate and
+// base64-decodes the remainder. Entropy is measured over the decoded bytes,
+// not over the base64 text itself, so a 64-symbol alphabet cannot make a
+// genuinely random value look less random than it is.
+func decodeEntropyInput(text string, prefixes []string) ([]byte, bool) {
+	rest := text
+	best := ""
+	for _, p := range prefixes {
+		if p == "" {
+			continue
+		}
+		if strings.HasPrefix(rest, p) && len(p) > len(best) {
+			best = p
+		}
+	}
+	if best != "" {
+		rest = rest[len(best):]
+	}
+	return decodeBase64(rest)
+}
+
+// decodeBase64 accepts the standard, URL-safe, padded and unpadded base64
+// forms used by credentials. It returns false when the remainder is not valid
+// base64; invalid candidates must not produce entropy findings.
+func decodeBase64(s string) ([]byte, bool) {
+	if s == "" {
+		return nil, false
+	}
+	candidates := []string{s}
+	if normalized := strings.NewReplacer("-", "+", "_", "/").Replace(s); normalized != s {
+		candidates = append(candidates, normalized)
+	}
+	for _, c := range candidates {
+		if b, err := base64.StdEncoding.DecodeString(c); err == nil {
+			return b, true
+		}
+		if b, err := base64.RawStdEncoding.DecodeString(c); err == nil {
+			return b, true
+		}
+	}
+	return nil, false
 }

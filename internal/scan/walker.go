@@ -14,8 +14,8 @@ type Options struct {
 	Root string
 	// Exclude holds slash-separated path prefixes that must not be visited.
 	Exclude []string
-	// MaxBytes is the largest amount of content the reader is willing to
-	// load for a single file.
+	// MaxBytes is the configured per-file cap. Files are read completely so
+	// that oversized files are never silently truncated.
 	MaxBytes int64
 }
 
@@ -23,7 +23,7 @@ type Options struct {
 func DefaultOptions(root string) Options {
 	return Options{
 		Root:     root,
-		Exclude:  []string{".git", "node_modules", "vendor", "testdata"},
+		Exclude:  []string{".git", "node_modules", "vendor"},
 		MaxBytes: 1 << 20,
 	}
 }
@@ -36,36 +36,29 @@ type FileRef struct {
 	Abs string
 }
 
-var scannedExtensions = map[string]bool{
-	".go":         true,
-	".js":         true,
-	".jsx":        true,
-	".ts":         true,
-	".tsx":        true,
-	".py":         true,
-	".rb":         true,
-	".java":       true,
-	".kt":         true,
-	".rs":         true,
-	".c":          true,
-	".h":          true,
-	".cc":         true,
-	".cpp":        true,
-	".cs":         true,
-	".php":        true,
-	".sh":         true,
-	".bash":       true,
-	".yaml":       true,
-	".yml":        true,
-	".json":       true,
-	".toml":       true,
-	".ini":        true,
-	".md":         true,
-	".txt":        true,
-	".xml":        true,
-	".html":       true,
-	".sql":        true,
-	".dockerfile": true,
+// keyExtensions and keyNames are text-shaped credential stores that must be
+// scanned even if they have no extension or look binary.
+var keyExtensions = map[string]bool{
+	".pem":      true,
+	".key":      true,
+	".crt":      true,
+	".ppk":      true,
+	".p12":      true,
+	".pfx":      true,
+	".jks":      true,
+	".keystore": true,
+	".tfvars":   true,
+	".tfstate":  true,
+}
+
+var keyNames = map[string]bool{
+	".env":        true,
+	"id_rsa":      true,
+	"id_ed25519":  true,
+	".npmrc":      true,
+	".pypirc":     true,
+	".netrc":      true,
+	"credentials": true,
 }
 
 // Walk yields every file that should be scanned under opts.Root.
@@ -101,7 +94,7 @@ func Walk(opts Options) ([]FileRef, error) {
 		if excluded(rel, opts.Exclude) {
 			return nil
 		}
-		if !shouldScan(path, readHead(path, 8), opts) {
+		if !shouldScan(path, readHead(path, 1024), opts) {
 			return nil
 		}
 		refs = append(refs, FileRef{Path: rel, Abs: path})
@@ -141,12 +134,15 @@ func readHead(path string, n int) []byte {
 }
 
 // shouldScan decides whether a regular file is a scanning candidate.
+//
+// Text files are not filtered by extension: missing or unknown extensions must
+// still be scanned. Binary files are skipped unless their name marks them as a
+// credential store.
 func shouldScan(path string, head []byte, _ Options) bool {
-	ext := strings.ToLower(filepath.Ext(path))
-	if !scannedExtensions[ext] {
-		return false
+	if isKeyFile(path) {
+		return true
 	}
-	for _, b := range head[:min(len(head), 8)] {
+	for _, b := range head {
 		if b == 0 {
 			return false
 		}
@@ -154,9 +150,12 @@ func shouldScan(path string, head []byte, _ Options) bool {
 	return true
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
+// isKeyFile reports whether path has a recognized credential-store name or
+// extension.
+func isKeyFile(path string) bool {
+	base := strings.ToLower(filepath.Base(path))
+	if keyNames[base] || strings.HasPrefix(base, ".env.") {
+		return true
 	}
-	return b
+	return keyExtensions[strings.ToLower(filepath.Ext(path))]
 }

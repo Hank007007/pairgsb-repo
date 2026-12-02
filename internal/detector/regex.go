@@ -14,6 +14,9 @@ type Rule struct {
 	Pattern *regexp.Regexp
 	// Group selects which submatch index to report. 0 means the whole match.
 	Group int
+	// TrimWhitespace shrinks the reported span to the trimmed value. It is
+	// used by assignment-style rules whose capture may include padding.
+	TrimWhitespace bool
 }
 
 func (r Rule) IDValue() string { return r.ID }
@@ -48,6 +51,9 @@ func (d *RegexDetector) Scan(data []byte, _ LineIndex) []Secret {
 	for _, r := range d.rules {
 		for _, loc := range r.Pattern.FindAllSubmatchIndex(data, -1) {
 			start, end := spanForGroup(loc, r.Group)
+			if r.TrimWhitespace {
+				start, end = trimSpan(data, start, end)
+			}
 			if start < 0 || end <= start {
 				continue
 			}
@@ -61,6 +67,29 @@ func (d *RegexDetector) Scan(data []byte, _ LineIndex) []Secret {
 		}
 	}
 	return out
+}
+
+// trimSpan removes surrounding whitespace from a byte span and returns the
+// adjusted offsets.
+func trimSpan(data []byte, start, end int) (int, int) {
+	if start < 0 || end > len(data) || start >= end {
+		return -1, -1
+	}
+	raw := data[start:end]
+	trimmed := bytesTrimSpace(raw)
+	if len(trimmed) == 0 {
+		return -1, -1
+	}
+	off := strings.Index(string(raw), string(trimmed))
+	if off < 0 {
+		return start, end
+	}
+	return start + off, start + off + len(trimmed)
+}
+
+// bytesTrimSpace trims Unicode whitespace at both ends of a byte slice.
+func bytesTrimSpace(b []byte) []byte {
+	return []byte(strings.TrimSpace(string(b)))
 }
 
 // spanForGroup picks the byte range for group g from a FindAllSubmatchIndex
@@ -102,10 +131,11 @@ func DefaultRules() []Rule {
 			Pattern: regexp.MustCompile(`gh[pousr]_[0-9A-Za-z]{36,}`),
 		},
 		{
-			ID:      "generic-credential",
-			Name:    "Credential Assignment",
-			Pattern: regexp.MustCompile(`(?im)^[ \t]*(?:api[_-]?key|apikey|secret|token|password|passwd)[ \t]*[:=](.*)$`),
-			Group:   1,
+			ID:             "generic-credential",
+			Name:           "Credential Assignment",
+			Pattern:        regexp.MustCompile(`(?im)^[ \t]*(?:api[_-]?key|apikey|secret|token|password|passwd)[ \t]*[:=](.*)$`),
+			Group:          1,
+			TrimWhitespace: true,
 		},
 	}
 }

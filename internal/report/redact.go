@@ -23,12 +23,14 @@ type Redacted struct {
 // together with one entry per rewritten span.
 //
 // The first four bytes of a span are preserved so that a reader can tell which
-// kind of credential matched; the remainder is replaced with Mask. Spans are
-// rewritten in the order given, each at its recorded offset.
+// kind of credential matched; every remaining byte is replaced by one mask
+// character. Replacements are length-preserving, so masking one finding never
+// shifts a later finding on the same line.
 func Redact(text string, secrets []detector.Secret) (string, []Redacted) {
-	out := text
-	entries := make([]Redacted, 0, len(secrets))
-	for _, s := range secrets {
+	merged := detector.Resolve(secrets)
+	out := []byte(text)
+	entries := make([]Redacted, 0, len(merged))
+	for _, s := range merged {
 		if s.Start < 0 || s.Start >= s.End {
 			continue
 		}
@@ -39,8 +41,11 @@ func Redact(text string, secrets []detector.Secret) (string, []Redacted) {
 		if end > len(out) {
 			end = len(out)
 		}
-		replacement := maskFor(s.Match)
-		out = out[:s.Start] + replacement + out[end:]
+		replacement := maskFor(string(out[s.Start:end]))
+		if len(replacement) != end-s.Start {
+			continue
+		}
+		copy(out[s.Start:end], replacement)
 		entries = append(entries, Redacted{
 			DetectorID: s.DetectorID,
 			RuleName:   s.RuleName,
@@ -49,7 +54,7 @@ func Redact(text string, secrets []detector.Secret) (string, []Redacted) {
 			Masked:     replacement,
 		})
 	}
-	return out, entries
+	return string(out), entries
 }
 
 // maskFor keeps up to four leading bytes of the matched text and replaces the
@@ -57,9 +62,9 @@ func Redact(text string, secrets []detector.Secret) (string, []Redacted) {
 func maskFor(match string) string {
 	const keep = 4
 	if len(match) <= keep {
-		return Mask
+		return strings.Repeat("*", len(match))
 	}
-	return match[:keep] + Mask
+	return match[:keep] + strings.Repeat("*", len(match)-keep)
 }
 
 // RedactText is the convenience form used by the CLI: it discards the span

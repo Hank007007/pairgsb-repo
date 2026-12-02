@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"sort"
+	"strings"
 )
 
 // Entry records one previously-reported finding. The hash binds the entry to
@@ -35,7 +36,7 @@ type Finding struct {
 
 // Hash returns the lower-case hex SHA-256 of the normalized secret value.
 func Hash(value string) string {
-	sum := sha256.Sum256([]byte(value))
+	sum := sha256.Sum256([]byte(strings.TrimSpace(value)))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -116,7 +117,9 @@ func (b *Baseline) Suppressed(f Finding) bool {
 		if e.File != f.File || e.DetectorID != f.DetectorID {
 			continue
 		}
-		return true
+		if strings.EqualFold(e.Hash, Hash(f.Value)) {
+			return true
+		}
 	}
 	return false
 }

@@ -57,7 +57,7 @@ func (a *Allowlist) Allowed(detectorID, value string) bool {
 	if a == nil {
 		return false
 	}
-	digest := Digest(value)
+	digest := Digest(strings.TrimSpace(value))
 	if _, ok := a.digests[digest]; ok {
 		return true
 	}

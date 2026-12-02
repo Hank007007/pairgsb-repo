@@ -2,13 +2,13 @@ package detector
 
 import "sort"
 
-// Resolve orders candidate spans so that downstream consumers see a stable
-// sequence. Detectors run independently, so the same bytes can be claimed by
-// more than one rule (for example a fixed-format AWS key also being a long
-// base64-like run).
+// Resolve merges overlapping candidate spans and orders the result.
 //
-// The returned slice is ordered: shorter start offsets first; ties prefer the
-// span that begins earlier and then the longer span.
+// Detectors run independently, so the same bytes can be claimed by more than
+// one rule (for example a generic assignment and a fixed-format AWS key). For
+// each connected group of overlapping spans, the merged span covers every
+// claimed byte. Fixed-format rules beat the entropy heuristic; remaining ties
+// are broken by detector identifier so the output is deterministic.
 func Resolve(secrets []Secret) []Secret {
 	out := make([]Secret, len(secrets))
 	copy(out, secrets)
@@ -16,9 +16,42 @@ func Resolve(secrets []Secret) []Secret {
 		if out[i].Start != out[j].Start {
 			return out[i].Start < out[j].Start
 		}
-		return out[i].End < out[j].End
+		if out[i].End != out[j].End {
+			return out[i].End > out[j].End
+		}
+		return out[i].DetectorID < out[j].DetectorID
 	})
-	return out
+
+	merged := make([]Secret, 0, len(out))
+	for i := 0; i < len(out); {
+		start, end := out[i].Start, out[i].End
+		j := i + 1
+		for j < len(out) && out[j].Start < end {
+			if out[j].End > end {
+				end = out[j].End
+			}
+			j++
+		}
+		group := out[i:j]
+		if len(group) == 1 {
+			merged = append(merged, group[0])
+			i = j
+			continue
+		}
+
+		winner := group[0]
+		for _, s := range group[1:] {
+			if better(s, winner) {
+				winner = s
+			}
+		}
+		winner.Start = start
+		winner.End = end
+		winner.Match = mergeMatch(group, start, end)
+		merged = append(merged, winner)
+		i = j
+	}
+	return merged
 }
 
 // Overlaps reports whether two spans share at least one byte.
@@ -58,4 +91,22 @@ func better(a, b Secret) bool {
 		return a.DetectorID != "high-entropy"
 	}
 	return a.DetectorID < b.DetectorID
+}
+
+// mergeMatch reconstructs the text of a merged span from the candidate text
+// fragments that cover it.
+func mergeMatch(group []Secret, start, end int) string {
+	buf := make([]byte, end-start)
+	for _, s := range group {
+		off := s.Start - start
+		n := s.End - s.Start
+		if n > len(s.Match) {
+			n = len(s.Match)
+		}
+		if off < 0 || off+n > len(buf) {
+			continue
+		}
+		copy(buf[off:off+n], s.Match[:n])
+	}
+	return string(buf)
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"secretgrate/internal/baseline"
 	"secretgrate/internal/config"
@@ -70,6 +71,14 @@ func run() error {
 	base, err := baseline.Load(basePath)
 	if err != nil {
 		return fmt.Errorf("load baseline: %w", err)
+	}
+
+	// The scanner's own control files contain digests and reports, not user
+	// credentials. Do not re-scan them when they live under the scan root.
+	for _, p := range []string{*configPath, basePath, *outPath} {
+		if p != "" {
+			opts.Exclude = appendExcludeForPath(opts.Exclude, *root, p)
+		}
 	}
 
 	engine := scan.NewEngine(scan.EngineOptions{
@@ -139,6 +148,28 @@ func run() error {
 		os.Exit(1)
 	}
 	return nil
+}
+
+// appendExcludeForPath adds the scan-root-relative path for p to excludes when
+// p is located inside the scan root.
+func appendExcludeForPath(excludes []string, root, p string) []string {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return excludes
+	}
+	absPath, err := filepath.Abs(p)
+	if err != nil {
+		return excludes
+	}
+	rel, err := filepath.Rel(absRoot, absPath)
+	if err != nil {
+		return excludes
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || strings.HasPrefix(rel, "../") || filepath.IsAbs(rel) {
+		return excludes
+	}
+	return append(excludes, rel)
 }
 
 // renderText produces the terminal report: a line per finding followed by the

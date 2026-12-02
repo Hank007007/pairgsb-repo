@@ -262,8 +262,14 @@ func slash(p string) string {
 func FindingsFromSecrets(file string, data []byte, lines detector.LineIndex, secrets []detector.Secret, masked []Redacted) []Finding {
 	out := make([]Finding, 0, len(secrets))
 	for i, s := range secrets {
-		line, col := lines.LineCol(s.Start)
-		endLine, endCol := lines.LineCol(s.End)
+		displayStart := s.Start
+		displayEnd := s.End
+		if len(masked) > 0 {
+			displayStart = normalizeSpan(masked, s.Start)
+			displayEnd = normalizeSpan(masked, s.End)
+		}
+		line, col := lineColOf(string(data), displayStart)
+		endLine, endCol := lineColOf(string(data), displayEnd)
 		m := ""
 		if i < len(masked) {
 			m = masked[i].Masked

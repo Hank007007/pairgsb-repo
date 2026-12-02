@@ -1,0 +1,15 @@
+{
+  "name": "routelathe",
+  "version": "0.1.0",
+  "description": "Small host + path router for an edge gateway.",
+  "type": "module",
+  "main": "lib/router.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "private": true
+}

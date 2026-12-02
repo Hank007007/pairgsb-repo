@@ -2,6 +2,8 @@ import { createDecipheriv } from 'node:crypto';
 import { IntegrityError } from '../errors.js';
 import { buildAad } from './aad.js';
 import { decodeEnvelope } from './envelope.js';
+import { validateContext } from './context.js';
+import { canonicalJson } from '../util/canonical.js';
 
 const ALG = 'aes-256-gcm';
 const TAG_BYTES = 16;
@@ -11,7 +13,9 @@ const TAG_BYTES = 16;
  * that wrapped its DEK.
  */
 export async function open({ provider, context, envelope }) {
+  validateContext(context);
   const decoded = decodeEnvelope(envelope);
+  assertHeaderContext(decoded.context, context);
   const entry = await provider.forDecrypt(
     context,
     decoded.kekId,
@@ -33,4 +37,20 @@ export async function open({ provider, context, envelope }) {
     keyVersion: decoded.keyVersion,
     context: decoded.context
   };
+}
+
+/**
+ * The header is a lookup hint, not trusted input. Its recorded context must
+ * match the validated caller context exactly; any edit surfaces as an
+ * authentication failure.
+ */
+function assertHeaderContext(headerContext, callerContext) {
+  if (
+    !headerContext ||
+    typeof headerContext !== 'object' ||
+    Array.isArray(headerContext) ||
+    canonicalJson(headerContext) !== canonicalJson(callerContext)
+  ) {
+    throw new IntegrityError('envelope context does not match the supplied context');
+  }
 }

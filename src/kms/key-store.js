@@ -57,6 +57,30 @@ export class LocalKeyStore {
     return keyVersion;
   }
 
+  /**
+   * Installs externally supplied material for a version. Used by rotation to
+   * commit material that was staged in a throwaway store, guaranteeing the
+   * wrapping key used during planning is the one that becomes live.
+   */
+  installVersion(kekId, keyVersion, material) {
+    const kek = this.#require(kekId);
+    if (!Buffer.isBuffer(material) || material.length !== 32) {
+      throw new TypeError('key material must be a 32-byte Buffer');
+    }
+    kek.material.set(keyVersion, Buffer.from(material));
+    kek.active = Math.max(kek.active, keyVersion);
+    return keyVersion;
+  }
+
+  /**
+   * Exposes the material for a version so staged keys can be transferred into
+   * another store. Only the rotation machinery calls this.
+   */
+  exportMaterial(kekId, keyVersion) {
+    const material = this.material(kekId, keyVersion);
+    return material ? Buffer.from(material) : null;
+  }
+
   retireVersion(kekId, keyVersion) {
     const kek = this.#require(kekId);
     if (keyVersion === kek.active) {

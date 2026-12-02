@@ -34,8 +34,6 @@ export class DekProvider {
   async forEncrypt(context, kekId) {
     const keyVersion = this.#kms.store.activeVersion(kekId);
     const address = this.#cache.cacheKey({ context, kekId, keyVersion });
-    const cached = this.#cache.get(address);
-    if (cached) return { ...cached, address };
     return this.#cache.getOrLoad(address, () => {
       const generated = this.#kms.generateDataKey(kekId);
       return {
@@ -44,7 +42,9 @@ export class DekProvider {
         keyVersion: generated.keyVersion,
         dek: generated.dek,
         wrappedDek: generated.wrappedDek,
-        context
+        context,
+        scope: 'tuple',
+        usedNonces: new Set()
       };
     });
   }
@@ -55,34 +55,80 @@ export class DekProvider {
    * version still exists.
    */
   async forDecrypt(context, kekId, keyVersion, wrappedDek) {
-    const address = this.#cache.cacheKey({ context, kekId, keyVersion });
-    const cached = this.#cache.get(address);
-    if (cached) return { ...cached, address };
-    const dek = this.#kms.unwrap(kekId, keyVersion, wrappedDek);
-    const entry = { address, kekId, keyVersion, dek, wrappedDek, context };
-    this.#cache.set(address, entry);
-    return entry;
+    const tupleAddress = this.#cache.cacheKey({ context, kekId, keyVersion });
+    const tupleEntry = this.#cache.get(tupleAddress);
+    if (tupleEntry && tupleEntry.scope === 'tuple' && tupleEntry.wrappedDek === wrappedDek) {
+      return tupleEntry;
+    }
+
+    const address = this.#cache.cacheKey({ context, kekId, keyVersion, wrappedDek });
+    return this.#cache.getOrLoad(address, () => {
+      const dek = this.#kms.unwrap(kekId, keyVersion, wrappedDek);
+      return { address, kekId, keyVersion, dek, wrappedDek, context, scope: 'wrapped' };
+    });
   }
 
   /**
-   * Re-wraps every cached entry for a KEK onto a new version.
+   * Plans the re-wrap of every cached entry for a KEK onto a new version.
+   *
+   * Planning only performs key-service work; no cache state changes here, so
+   * a failure leaves the cache exactly as it was and rotation can report
+   * failure atomically.
    */
-  rewrapCached(kekId, toVersion) {
-    const rewrapped = [];
-    for (const [address, entry] of this.#cache.entries()) {
-      if (entry.kekId !== kekId) continue;
-      const wrappedDek = this.#kms.wrap(kekId, toVersion, entry.dek);
-      const nextAddress = this.#cache.cacheKey({
-        context: entry.context,
-        kekId,
-        keyVersion: toVersion
+  planCacheRewrap(kekId, toVersion, keyService = this.#kms) {
+    return this.#cache.entries()
+      .filter(([, entry]) => entry.kekId === kekId && entry.keyVersion !== toVersion)
+      .map(([address, entry]) => {
+        const wrappedDek = keyService.wrap(kekId, toVersion, entry.dek);
+        const nextAddress = this.#cache.cacheKey({
+          context: entry.context,
+          kekId,
+          keyVersion: toVersion,
+          wrappedDek: entry.scope === 'tuple' ? undefined : wrappedDek
+        });
+        return {
+          previousAddress: address,
+          previous: entry,
+          nextAddress,
+          next: {
+            ...entry,
+            keyVersion: toVersion,
+            wrappedDek,
+            address: nextAddress
+          }
+        };
       });
-      this.#cache.delete(address);
-      const current = { ...entry, keyVersion: toVersion, wrappedDek, address: nextAddress };
-      this.#cache.set(nextAddress, current);
-      rewrapped.push({ previous: entry, current });
+  }
+
+  /**
+   * Applies a prepared re-wrap plan to the cache. Returns a rollback plan so
+   * a failed rotation can restore the previous state.
+   */
+  commitCacheRewrap(plan) {
+    const rollback = [];
+    for (const [address, entry] of this.#cache.entries()) {
+      const item = plan.find((step) => step.previousAddress === address);
+      if (item) {
+        rollback.push({ address, entry });
+        this.#cache.delete(address);
+      }
     }
-    return rewrapped;
+    for (const step of plan) {
+      this.#cache.set(step.nextAddress, step.next);
+    }
+    return rollback;
+  }
+
+  /**
+   * Restores cache entries captured by {@link commitCacheRewrap}.
+   */
+  rollbackCacheRewrap(plan, rollback) {
+    for (const step of plan) {
+      this.#cache.delete(step.nextAddress);
+    }
+    for (const item of rollback) {
+      this.#cache.set(item.address, item.entry);
+    }
   }
 
   describe() {

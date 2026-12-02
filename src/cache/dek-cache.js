@@ -29,10 +29,18 @@ export class DekCache {
   }
 
   /**
-   * Derives the cache address for a (KEK, version) pair.
+   * Derives the cache address for an entry.
+   *
+   * An encryption entry is addressed by the tuple (encryption context,
+   * kekId, keyVersion); a decryption entry additionally names the wrapped
+   * DEK it was produced from, so two different wrapped keys can never alias
+   * the same cache slot. Only the wrapped key's identity is hashed; the
+   * unwrapped DEK material never appears in the key.
    */
-  cacheKey({ kekId, keyVersion }) {
-    return createHash('sha256').update(canonicalJson({ kekId, keyVersion })).digest('base64url');
+  cacheKey({ context, kekId, keyVersion, wrappedDek }) {
+    return createHash('sha256')
+      .update(canonicalJson({ context, kekId, keyVersion, wrappedDek }))
+      .digest('base64url');
   }
 
   has(address) {

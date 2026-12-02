@@ -1,8 +1,9 @@
 import { createCipheriv } from 'node:crypto';
 import { buildAad } from './aad.js';
 import { encodeEnvelope } from './envelope.js';
-import { nextNonce } from './nonce.js';
+import { uniqueNonce } from './nonce.js';
 import { validatePayload, assertPlaintext } from './plaintext.js';
+import { validateContext } from './context.js';
 
 const ALG = 'aes-256-gcm';
 const TAG_BYTES = 16;
@@ -13,8 +14,9 @@ const TAG_BYTES = 16;
 export async function seal({ provider, kekId, context, plaintext }) {
   assertPlaintext(plaintext);
   const payload = validatePayload(plaintext);
+  validateContext(context);
   const entry = await provider.forEncrypt(context, kekId);
-  const nonce = nextNonce();
+  const nonce = uniqueNonce(entry.usedNonces);
   const cipher = createCipheriv(ALG, entry.dek, nonce, { authTagLength: TAG_BYTES });
   cipher.setAAD(buildAad(context));
   const ciphertext = Buffer.concat([cipher.update(payload), cipher.final()]);

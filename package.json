@@ -1,0 +1,15 @@
+{
+  "name": "consentgate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OAuth 2.1 authorization endpoint with PKCE and consent",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  }
+}

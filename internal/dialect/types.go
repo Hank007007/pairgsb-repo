@@ -7,9 +7,8 @@ import (
 	"ddlsieve/internal/schema"
 )
 
-// typeTable maps each portable column type onto the concrete spelling used by
-// the supported dialects.
-var typeTable = map[schema.ColumnType]string{
+// postgresTypes maps each portable column type onto its PostgreSQL spelling.
+var postgresTypes = map[schema.ColumnType]string{
 	schema.TypeText:      "TEXT",
 	schema.TypeString:    "VARCHAR(255)",
 	schema.TypeInteger:   "INTEGER",
@@ -20,8 +19,20 @@ var typeTable = map[schema.ColumnType]string{
 	schema.TypeDecimal:   "NUMERIC(18,4)",
 }
 
-func lookupType(columnType schema.ColumnType) (string, error) {
-	sqlType, ok := typeTable[columnType]
+// mysqlTypes maps each portable column type onto its MySQL spelling.
+var mysqlTypes = map[schema.ColumnType]string{
+	schema.TypeText:      "TEXT",
+	schema.TypeString:    "VARCHAR(255)",
+	schema.TypeInteger:   "INTEGER",
+	schema.TypeBigInt:    "BIGINT",
+	schema.TypeBoolean:   "BOOLEAN",
+	schema.TypeTimestamp: "TIMESTAMP",
+	schema.TypeJSON:      "JSON",
+	schema.TypeDecimal:   "NUMERIC(18,4)",
+}
+
+func lookupType(table map[schema.ColumnType]string, columnType schema.ColumnType) (string, error) {
+	sqlType, ok := table[columnType]
 	if !ok {
 		return "", fmt.Errorf("unsupported column type %q", columnType)
 	}

@@ -36,6 +36,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Tenant-supplied names are untrusted: the command-line tool always
+	// validates them before any SQL is produced.
+	s.Strict = true
 
 	d, err := selectDialect(*dialectName)
 	if err != nil {

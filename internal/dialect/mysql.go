@@ -16,10 +16,10 @@ func (MySQL) Kind() render.Kind { return render.MySQL }
 
 // TypeFor implements render.Dialect.
 func (MySQL) TypeFor(columnType schema.ColumnType) (string, error) {
-	return lookupType(columnType)
+	return lookupType(mysqlTypes, columnType)
 }
 
 // RenderCheck implements render.Dialect.
 func (MySQL) RenderCheck(expression string, columns []string) (string, error) {
-	return "CHECK (" + expression + ")", nil
+	return renderCheck(render.MySQL, expression, columns)
 }

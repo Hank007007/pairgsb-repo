@@ -3,21 +3,30 @@ package policy
 
 import (
 	"fmt"
-	"strings"
+	"unicode/utf8"
 )
 
-// forbiddenSequences lists character sequences that may not appear in a
-// tenant-supplied field name.
-var forbiddenSequences = []string{";", " ", "--"}
+// maxNameLength is the longest acceptable tenant-supplied field name.
+const maxNameLength = 63
 
 // ValidateName reports whether name is acceptable for a tenant-defined field.
+// A valid name matches the grammar in ddl-spec.md section 1.2: an ASCII
+// letter or underscore followed by ASCII letters, digits and underscores.
 func ValidateName(name string) error {
 	if name == "" {
 		return fmt.Errorf("field name must not be empty")
 	}
-	for _, seq := range forbiddenSequences {
-		if strings.Contains(name, seq) {
-			return fmt.Errorf("field name %q contains forbidden sequence %q", name, seq)
+	if len(name) > maxNameLength {
+		return fmt.Errorf("field name %q is longer than %d characters", name, maxNameLength)
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_':
+		case i > 0 && c >= '0' && c <= '9':
+		default:
+			r, _ := utf8.DecodeRuneInString(name[i:])
+			return fmt.Errorf("field name %q contains invalid character %q", name, r)
 		}
 	}
 	return nil

@@ -16,10 +16,10 @@ func (Postgres) Kind() render.Kind { return render.Postgres }
 
 // TypeFor implements render.Dialect.
 func (Postgres) TypeFor(columnType schema.ColumnType) (string, error) {
-	return lookupType(columnType)
+	return lookupType(postgresTypes, columnType)
 }
 
 // RenderCheck implements render.Dialect.
 func (Postgres) RenderCheck(expression string, columns []string) (string, error) {
-	return "CHECK (" + expression + ")", nil
+	return renderCheck(render.Postgres, expression, columns)
 }

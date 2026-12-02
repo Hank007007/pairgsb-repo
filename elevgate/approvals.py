@@ -23,21 +23,39 @@ class Approval:
     decided_at: str = field(default_factory=clock.utc_iso)
 
 
+def is_eligible_approver(person: str, request, directory) -> bool:
+    """Whether ``person`` may approve ``request`` under the current directory."""
+    if person == request.requester:
+        return False
+    if not directory.is_active(person):
+        return False
+    if directory.is_delegate_of(person, request.requester):
+        return False
+    return directory.holds_role(person, request.target_role)
+
+
 def eligible_approvers(request, directory) -> list[str]:
     """Return the people who may approve ``request``, sorted by name."""
-    people = set(directory.people)
     return sorted(
-        person for person in people if person != request.requester
+        person
+        for person in directory.people
+        if is_eligible_approver(person, request, directory)
     )
 
 
 def quorum_met(request, directory) -> bool:
     """Whether ``request``'s recorded approvals satisfy its quorum.
 
-    A high-risk target needs two approvals; every other target needs one.
+    Only distinct, currently eligible approvers count. A high-risk target
+    needs two such approvers; every other target needs one.
     """
     needed = 2 if directory.is_high_risk(request.target_role) else 1
-    return len(request.approvals) >= needed
+    approvers = {
+        approval.approver
+        for approval in request.approvals
+        if is_eligible_approver(approval.approver, request, directory)
+    }
+    return len(approvers) >= needed
 
 
 def approval_scope(request, scope=None) -> set[str]:
@@ -47,7 +65,16 @@ def approval_scope(request, scope=None) -> set[str]:
     """
     if scope is None:
         return set(request.scope)
-    return parse_scope(scope)
+    if isinstance(scope, str):
+        actions = parse_scope(scope)
+    else:
+        actions = set(scope)
+    if not actions <= request.scope:
+        wider = sorted(actions - request.scope)
+        raise ValueError(
+            f"approval scope {wider!r} is wider than request scope"
+        )
+    return actions
 
 
 def record_approval(request, approver, directory, *, scope=None) -> Approval:

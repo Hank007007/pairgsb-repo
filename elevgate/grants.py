@@ -22,6 +22,7 @@ class Grant:
     revoked: bool = False
     revoked_at: str | None = None
     revoked_reason: str | None = None
+    approvers: set[str] = field(default_factory=set)
 
 
 _ROLE_CHANGE_HOOKS: list = []
@@ -44,10 +45,14 @@ def fire_role_change(person: str, roles) -> None:
 def effective_scope(request, directory) -> set[str]:
     """Compute the scope a grant issued from ``request`` carries.
 
-    The requested actions are combined with everything the target role can
-    grant, so the issued grant covers the role's actions.
+    The effective scope is the intersection of what was requested, what the
+    approvers approved, and what the target role can grant.
     """
-    return set(request.scope) | directory.role_grants(request.target_role)
+    return (
+        set(request.scope)
+        & request.approved_scope
+        & directory.role_grants(request.target_role)
+    )
 
 
 class GrantBook:
@@ -66,17 +71,18 @@ class GrantBook:
             start_at = clock.utc_now()
         else:
             start_at = clock.parse_datetime(start)
-        approved_at = (
-            request.approvals[-1].decided_at if request.approvals else start_at
-        )
-        win = validity_window(approved_at, request.duration_seconds)
+        scope = effective_scope(request, self.directory)
+        if not scope:
+            raise ValueError(f"request {request.request_id} has no effective scope")
+        win = validity_window(start_at, request.duration_seconds)
         grant = Grant(
             request_id=request.request_id,
             beneficiary=request.requester,
             target_role=request.target_role,
-            scope=effective_scope(request, self.directory),
+            scope=scope,
             start_at=start_at.isoformat(),
             end_at=win.end.isoformat(),
+            approvers={approval.approver for approval in request.approvals},
         )
         self._grants[grant.grant_id] = grant
         if self.audit is not None:
@@ -92,6 +98,9 @@ class GrantBook:
     def get(self, grant_id: str) -> Grant:
         return self._grants[grant_id]
 
+    def find(self, grant_id: str) -> Grant | None:
+        return self._grants.get(grant_id)
+
     def all(self) -> list[Grant]:
         return list(self._grants.values())
 
@@ -99,7 +108,14 @@ class GrantBook:
         grant = self._grants.get(grant_id)
         return grant is None or grant.revoked
 
-    def revoke(self, grant_id: str, *, reason: str = "explicit", actor: str = "system") -> None:
+    def revoke(
+        self,
+        grant_id: str,
+        *,
+        reason: str = "explicit",
+        actor: str = "system",
+        person: str | None = None,
+    ) -> None:
         """Revoke a grant. Revoking twice has no additional effect."""
         grant = self._grants[grant_id]
         if grant.revoked:
@@ -108,24 +124,33 @@ class GrantBook:
         grant.revoked_at = clock.utc_iso()
         grant.revoked_reason = reason
         if self.audit is not None:
+            detail = {
+                "reason": reason,
+                "person": person if person is not None else grant.beneficiary,
+            }
             self.audit.record(
                 "grant.revoked",
                 actor=actor,
                 grant_id=grant_id,
                 request_id=grant.request_id,
-                detail={"reason": reason},
+                detail=detail,
             )
 
     def revoke_for_person(self, person: str, *, reason: str = "role_change") -> list[str]:
         """React to ``person`` changing role.
 
-        Live grants whose beneficiary is ``person`` are revoked.
+        Live grants whose beneficiary or approver is ``person`` are revoked.
         """
         revoked = []
         for grant in list(self._grants.values()):
             if grant.revoked:
                 continue
-            if grant.beneficiary == person:
-                self.revoke(grant.grant_id, reason=reason, actor="system")
+            if grant.beneficiary == person or person in grant.approvers:
+                self.revoke(
+                    grant.grant_id,
+                    reason=reason,
+                    actor="system",
+                    person=person,
+                )
                 revoked.append(grant.grant_id)
         return revoked

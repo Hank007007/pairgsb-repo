@@ -100,16 +100,26 @@ class Directory:
         return person in self.delegates.get(principal, ())
 
     def group_members(self, group: str) -> set[str]:
-        """Return the people listed on ``group``."""
-        if group not in self.groups:
+        """Return all people transitively listed on ``group``."""
+        return self._group_members(group, set())
+
+    def _group_members(self, group: str, visiting: set[str]) -> set[str]:
+        if group not in self.groups or group in visiting:
             return set()
-        return {m for m in self.groups[group].members if m not in self.groups}
+        visiting.add(group)
+        people: set[str] = set()
+        for member in self.groups[group].members:
+            if member in self.groups:
+                people |= self._group_members(member, visiting)
+            else:
+                people.add(member)
+        return people
 
     def role_members(self, role: str) -> set[str]:
         """Return the people who hold ``role``.
 
-        A group among the role's members stands in for the people listed on
-        that group.
+        A group among the role's members stands in for all people transitively
+        listed on that group.
         """
         if role not in self.roles:
             return set()

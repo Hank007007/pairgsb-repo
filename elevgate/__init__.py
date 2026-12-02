@@ -63,4 +63,9 @@ class Elevgate:
     # -- directory changes ------------------------------------------------
 
     def role_change(self, person, roles=()):
+        revoked = self.grants.revoke_for_person(person, reason="role_change")
         grants.fire_role_change(person, roles)
+        return revoked
+
+    def revoke(self, grant_id, *, reason="explicit", actor="system"):
+        self.grants.revoke(grant_id, reason=reason, actor=actor)

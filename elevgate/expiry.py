@@ -6,7 +6,6 @@ approved and the duration that was requested for it.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -22,14 +21,11 @@ class Window:
 def window(start, duration_seconds) -> Window:
     """Build the validity window for a grant.
 
-    ``start`` is the instant the approving decision was recorded. The
-    requested duration is expressed in whole calendar days, rounding any
-    part-day upwards.
+    ``end`` is exactly ``duration_seconds`` of elapsed time after ``start``.
     """
-    approved = clock.parse_datetime(start)
-    days = max(1, math.ceil(float(duration_seconds) / 86400.0))
-    end = approved + timedelta(days=days)
-    return Window(start=approved, end=end)
+    begin = clock.parse_datetime(start)
+    end = begin + timedelta(seconds=float(duration_seconds))
+    return Window(start=begin, end=end)
 
 
 def _as_utc(moment: datetime) -> datetime:
@@ -40,11 +36,14 @@ def _as_utc(moment: datetime) -> datetime:
 
 
 def local_now() -> datetime:
-    """Return the current wall-clock instant on this host."""
-    return datetime.now()
+    """Return the current instant in UTC."""
+    return datetime.now(timezone.utc)
 
 
 def is_open(win: Window, *, now=None) -> bool:
-    """Whether the current instant falls inside ``win``."""
+    """Whether the current instant falls inside the half-open ``win``."""
     moment = local_now() if now is None else clock.parse_datetime(now)
-    return _as_utc(moment) < _as_utc(win.end)
+    moment = _as_utc(moment)
+    start = _as_utc(win.start)
+    end = _as_utc(win.end)
+    return start <= moment < end

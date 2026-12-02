@@ -81,6 +81,12 @@ class RequestBook:
         if duration_seconds is None or float(duration_seconds) <= 0:
             raise ValueError("duration must be positive")
         actions = parse_scope(scope)
+        available = self.directory.role_grants(target_role)
+        if not actions <= available:
+            unavailable = sorted(actions - available)
+            raise ValueError(
+                f"target role {target_role!r} cannot grant {unavailable!r}"
+            )
         request = Request(
             requester=requester,
             target_role=target_role,

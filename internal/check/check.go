@@ -34,8 +34,11 @@ func (c *Checker) Check(req Request) (bool, error) {
 	if _, ok := td.Permissions[req.Permission]; !ok {
 		return false, errUnknownPermission(req.Object.Type, req.Permission)
 	}
+	if err := tuple.ValidateSubject(req.Subject); err != nil {
+		return false, err
+	}
 
-	k := key(req.Object.Type, req.Object.ID, req.Permission, req.Subject.ID)
+	k := key(c.Schema.Version, c.Store.Version(), req)
 	if allowed, ok := c.Cache.get(k); ok {
 		return allowed, nil
 	}

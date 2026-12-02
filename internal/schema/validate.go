@@ -6,8 +6,9 @@ import (
 	"grantmesh/internal/tuple"
 )
 
-// ValidateTuple checks a tuple before it is written. It reports the first
-// problem found.
+// ValidateTuple checks a tuple before it is written according to spec
+// section 8.1. Any failure rejects the whole write without touching the
+// store or its version. It reports the first problem found.
 func ValidateTuple(s *Schema, t tuple.Tuple) error {
 	td, ok := s.Types[t.Object.Type]
 	if !ok {
@@ -16,7 +17,8 @@ func ValidateTuple(s *Schema, t tuple.Tuple) error {
 	if !tuple.ValidID(t.Object.ID) || t.Object.ID == "*" {
 		return fmt.Errorf("schema: invalid object id %q", t.Object.ID)
 	}
-	if _, ok := td.Relations[t.Relation]; !ok {
+	rel, ok := td.Relations[t.Relation]
+	if !ok {
 		if _, isPerm := td.Permissions[t.Relation]; isPerm {
 			return fmt.Errorf("schema: %q is a permission on %q, not a relation", t.Relation, t.Object.Type)
 		}
@@ -24,20 +26,69 @@ func ValidateTuple(s *Schema, t tuple.Tuple) error {
 	}
 
 	sub := t.Subject
-	if sub.Type == "" || !tuple.ValidName(sub.Type) {
-		return fmt.Errorf("schema: invalid subject type %q", sub.Type)
+	if err := tuple.ValidateSubject(sub); err != nil {
+		return err
 	}
-	if sub.Wildcard {
-		if sub.ID != "*" {
-			return fmt.Errorf("schema: invalid wildcard subject %q", sub.String())
+
+	switch {
+	case sub.IsWildcard():
+		if !relationAllows(rel, SubjectRef{Type: sub.Type, Wildcard: true}) {
+			return fmt.Errorf("schema: relation %s.%s does not allow wildcard subject %s:*",
+				t.Object.Type, t.Relation, sub.Type)
+		}
+		return nil
+
+	case sub.Relation != "":
+		subjectType, ok := s.Types[sub.Type]
+		if !ok {
+			return fmt.Errorf("schema: userset subject references unknown type %q", sub.Type)
+		}
+		if _, ok := subjectType.Relations[sub.Relation]; !ok {
+			if _, isPerm := subjectType.Permissions[sub.Relation]; isPerm {
+				return fmt.Errorf("schema: userset %s#%s names a permission on %q, not a relation",
+					sub.Type, sub.Relation, sub.Type)
+			}
+			return fmt.Errorf("schema: type %q has no relation %q referenced by userset %s",
+				sub.Type, sub.Relation, sub.String())
+		}
+		if !relationAllows(rel, SubjectRef{Type: sub.Type, Relation: sub.Relation}) {
+			return fmt.Errorf("schema: relation %s.%s does not allow userset %s#%s",
+				t.Object.Type, t.Relation, sub.Type, sub.Relation)
+		}
+		return nil
+
+	default:
+		if !relationAllows(rel, SubjectRef{Type: sub.Type}) {
+			return fmt.Errorf("schema: relation %s.%s does not allow direct subject of type %q",
+				t.Object.Type, t.Relation, sub.Type)
 		}
 		return nil
 	}
-	if !tuple.ValidID(sub.ID) || sub.ID == "*" {
-		return fmt.Errorf("schema: invalid subject id %q", sub.ID)
+}
+
+// relationAllows reports whether rel's declared allowed-subject set contains
+// a ref matching want. Direct refs match Relation=="" and Wildcard=false;
+// wildcard refs match Wildcard=true with the same type; userset refs match
+// the same type and relation name.
+func relationAllows(rel *RelationDef, want SubjectRef) bool {
+	for _, allowed := range rel.Allowed {
+		if allowed.Type != want.Type {
+			continue
+		}
+		switch {
+		case want.Wildcard:
+			if allowed.Wildcard {
+				return true
+			}
+		case want.Relation != "":
+			if !allowed.Wildcard && allowed.Relation == want.Relation {
+				return true
+			}
+		default:
+			if !allowed.Wildcard && allowed.Relation == "" {
+				return true
+			}
+		}
 	}
-	if sub.Relation != "" && !tuple.ValidName(sub.Relation) {
-		return fmt.Errorf("schema: invalid subject relation %q", sub.Relation)
-	}
-	return nil
+	return false
 }

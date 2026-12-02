@@ -117,3 +117,32 @@ func ParseSubject(s string) (Subject, error) {
 	}
 	return Subject{Type: obj.Type, ID: obj.ID}, nil
 }
+
+// IsWildcard reports whether s is a wildcard subject such as user:*.
+func (s Subject) IsWildcard() bool {
+	return s.Wildcard || s.ID == "*"
+}
+
+// ValidateSubject checks that s uses one of the legal subject forms defined
+// by spec sections 3 and 4: a direct type:id subject, a type:* wildcard, or a
+// type:id#relation userset. It only validates the syntactic form; matching
+// against a relation's declared allowed subjects is done by the schema
+// package.
+func ValidateSubject(s Subject) error {
+	if s.Type == "" || !ValidName(s.Type) {
+		return fmt.Errorf("tuple: invalid subject type %q", s.Type)
+	}
+	if s.IsWildcard() {
+		if s.ID != "*" || s.Relation != "" {
+			return fmt.Errorf("tuple: invalid wildcard subject %q", s.String())
+		}
+		return nil
+	}
+	if !ValidID(s.ID) || s.ID == "*" {
+		return fmt.Errorf("tuple: invalid subject id %q", s.ID)
+	}
+	if s.Relation != "" && !ValidName(s.Relation) {
+		return fmt.Errorf("tuple: invalid userset relation %q", s.Relation)
+	}
+	return nil
+}

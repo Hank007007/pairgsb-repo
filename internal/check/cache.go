@@ -3,10 +3,12 @@ package check
 import "sync"
 
 type cacheKey struct {
-	objectType string
-	objectID   string
-	permission string
-	subject    string
+	schemaVersion string
+	storeVersion  int64
+	objectType    string
+	objectID      string
+	permission    string
+	subject       string
 }
 
 type cacheEntry struct {
@@ -24,12 +26,19 @@ func NewCache() *Cache {
 	return &Cache{entries: make(map[cacheKey]cacheEntry)}
 }
 
-func key(objectType, objectID, permission, userID string) cacheKey {
+// key builds the cache key for a request. Per spec section 7.2 the key
+// covers the object type and id, the permission, the normalized subject
+// (usersets and wildcards in canonical form), the schema version and the
+// tuple-store version. When either version changes the old key can never
+// hit, so revocations and schema edits are re-evaluated.
+func key(schemaVersion string, storeVersion int64, req Request) cacheKey {
 	return cacheKey{
-		objectType: objectType,
-		objectID:   objectID,
-		permission: permission,
-		subject:    userID,
+		schemaVersion: schemaVersion,
+		storeVersion:  storeVersion,
+		objectType:    req.Object.Type,
+		objectID:      req.Object.ID,
+		permission:    req.Permission,
+		subject:       req.Subject.String(),
 	}
 }
 

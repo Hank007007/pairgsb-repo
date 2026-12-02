@@ -47,6 +47,7 @@ func (s *Store) Delete(t Tuple) bool {
 			if len(s.index[k]) == 0 {
 				delete(s.index, k)
 			}
+			s.version++
 			return true
 		}
 	}

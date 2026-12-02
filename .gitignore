@@ -1,0 +1,36 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test and coverage output
+*.test
+*.out
+coverage.*
+cover.out
+
+# Go workspace / dependency cache
+/vendor/
+go.work
+go.work.sum
+
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local runtime material
+/tmp/
+*.log
+*.pem
+*.key
+*.crt
+
+# Local task input, not part of the project
+.build.prompt.txt

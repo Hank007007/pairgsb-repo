@@ -1,0 +1,20 @@
+# Example role policy set. See docs/lease-design.md §3.
+revision: "2026-01-initial"
+
+roles:
+  db-readonly:
+    backend: primary
+    allowed_workloads:
+      - db-readonly@ns
+      - analytics@team-data
+    max_ttl: 4h
+    allow_renew: true
+    max_leases_per_identity: 2
+
+  analytics-reader:
+    backend: analytics
+    allowed_workloads:
+      - analytics@team-data
+    max_ttl: 90m
+    allow_renew: false
+    max_leases_per_identity: 1

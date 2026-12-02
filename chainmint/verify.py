@@ -42,16 +42,19 @@ def audience_matches(pattern: str, audience: str) -> bool:
 
     A pattern is either exact or, when it ends in ``.*``, matches any single
     trailing label (``svc-b.*`` covers ``svc-b.api`` but not ``svc-b`` or
-    ``svc-b.api.v2``).
+    ``svc-b.api.v2``).  Matching is exact and case sensitive; callers are
+    responsible for trimming whitespace before calling.
     """
     if not isinstance(pattern, str) or not isinstance(audience, str):
         return False
-    pattern = pattern.strip().lower()
-    audience = audience.strip().lower()
     if not pattern or not audience:
         return False
     if pattern.endswith(".*"):
-        return audience.startswith(pattern[:-1])
+        prefix = pattern[:-2]
+        if not prefix:
+            return False
+        remainder = audience[len(prefix) + 1 :] if audience.startswith(prefix + ".") else None
+        return remainder is not None and "." not in remainder and remainder != ""
     return pattern == audience
 
 
@@ -59,7 +62,8 @@ def configured_audience(config: ExchangeConfig, requested: str) -> bool:
     """True when the configuration permits minting for ``requested``."""
     if not isinstance(requested, str) or not requested:
         return False
-    return any(audience_matches(pattern, requested) for pattern in config.allowed_audiences)
+    normalised = normalize_audience(requested)
+    return any(audience_matches(pattern, normalised) for pattern in config.allowed_audiences)
 
 
 def audience_ok(
@@ -68,7 +72,16 @@ def audience_ok(
     config: ExchangeConfig,
 ) -> bool:
     """Validate the audience of an exchange request."""
-    return configured_audience(config, requested)
+    normalised = normalize_audience(requested)
+    if not normalised or not configured_audience(config, normalised):
+        return False
+    subject_audiences = audience_values(claims.get("aud"))
+    # The subject token must name chainmint itself and must itself have been
+    # issued for the requested downstream audience (section 4 of the design).
+    return (
+        normalize_audience(config.self_audience) in subject_audiences
+        and normalised in subject_audiences
+    )
 
 
 def ensure_active(

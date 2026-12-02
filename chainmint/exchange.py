@@ -39,6 +39,9 @@ def build_act(
     node: Dict[str, Any] = {"sub": actor}
     if issuer:
         node["iss"] = issuer
+    if previous_act is not None:
+        # The prior chain is nested beneath the new hop rather than replaced.
+        node["act"] = previous_act
     return node
 
 
@@ -71,8 +74,11 @@ class ExchangeService:
 
     def _introspect(self, token: str) -> Dict[str, Any]:
         cached = self.cache.get(token)
-        if cached is not None:
+        if cached is not None and not self.revocations.is_revoked(cached.get("jti")):
             return cached
+        if cached is not None:
+            # Revocation state changed: the cached positive is stale.
+            self.cache.invalidate(token)
         result = self.inspector(token)
         self.cache.put(token, result)
         return result
@@ -108,7 +114,12 @@ class ExchangeService:
 
         requested = scope_ops.normalize_many(request.requested_scopes)
         granted = ensure_scope_present(claims)
-        effective = scope_ops.merge_scopes(requested, granted)
+        if requested:
+            if not scope_ops.is_subset(granted, requested):
+                raise ExchangeError("invalid_scope", "requested scope exceeds the subject token's scope")
+            effective = scope_ops.intersect_scopes(granted, requested)
+        else:
+            effective = scope_ops.normalize_many(granted)
 
         act = build_act(claims.get("act"), actor, issuer=self.config.issuer)
 

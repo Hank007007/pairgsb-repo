@@ -56,7 +56,16 @@ class IntrospectionCache:
     def put(self, token: str, result: Dict[str, Any]) -> None:
         if not result.get("active"):
             return
-        expires_at = self._clock() + self._ttl
+        now = self._clock()
+        expires_at = now + self._ttl
+        # A cached positive is authoritative only while the token is itself
+        # within its own exp: lifetime is min(TTL, remaining validity).
+        token_exp = result.get("exp")
+        if isinstance(token_exp, (int, float)):
+            expires_at = min(expires_at, float(token_exp))
+        if expires_at <= now:
+            self._entries.pop(token_digest(token), None)
+            return
         self._entries[token_digest(token)] = _Entry(dict(result), expires_at)
 
     def invalidate(self, token: str) -> None:

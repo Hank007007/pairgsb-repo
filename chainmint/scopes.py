@@ -56,14 +56,12 @@ def _resource_match(want: str, have: str) -> bool:
     """
     want_parts = parse(want)
     have_parts = parse(have)
-    if len(want_parts) < len(have_parts):
-        if want_parts == have_parts[: len(want_parts)]:
-            return True
-    if len(have_parts) < len(want_parts):
-        return False
-    if want_parts[:2] != have_parts[:2]:
-        return False
-    return True
+    if want_parts == have_parts:
+        return True
+    # A broader grant may cover a narrower request (e.g. ``db:read`` covers
+    # ``db:read:orders``); a resource-level grant never covers a different
+    # resource and a narrower grant can never cover a broader request.
+    return len(have_parts) < len(want_parts) and want_parts[: len(have_parts)] == have_parts
 
 
 def narrow(granted: Sequence[str], requested: Sequence[str]) -> List[str]:

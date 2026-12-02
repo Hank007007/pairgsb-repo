@@ -5,8 +5,61 @@ package overlay
 import (
 	"fmt"
 
+	"yamlgrit/internal/normalize"
 	"yamlgrit/internal/tree"
 )
+
+// Protected canonical paths are owned by the platform base manifest
+// (docs/admission-policy.md 7.2). An overlay may neither override a value at
+// these paths nor introduce one the base leaves unset; overlay entries at
+// protected paths are skipped while merging.
+var (
+	protectedRootKeys = map[string]struct{}{
+		"service-account":  {},
+		"security-context": {},
+	}
+	protectedContainerKeys = map[string]struct{}{
+		"image":            {},
+		"security-context": {},
+	}
+)
+
+func isProtectedKey(canonicalKey string, inContainer bool) bool {
+	if inContainer {
+		_, ok := protectedContainerKeys[canonicalKey]
+		return ok
+	}
+	_, ok := protectedRootKeys[canonicalKey]
+	return ok
+}
+
+// stripProtectedContainerKeys drops platform-owned keys from a container that
+// exists only in an overlay, so an overlay cannot introduce a protected path
+// the base does not define.
+func stripProtectedContainerKeys(n *tree.Node) *tree.Node {
+	if n == nil || n.Kind != tree.Map {
+		return n
+	}
+	cleaned := tree.NewMap()
+	for _, p := range n.Pairs {
+		if isProtectedKey(normalize.Key(p.Key), true) {
+			continue
+		}
+		cleaned.Pairs = append(cleaned.Pairs, p)
+	}
+	return cleaned
+}
+
+// adoptNewOverlayValue prepares an overlay value that has no counterpart in
+// the base. A containers sequence introduced wholesale by an overlay still
+// has its platform-owned image and security-context paths removed, because
+// an overlay may not introduce a protected path the base leaves unset.
+func adoptNewOverlayValue(canonicalKey string, v *tree.Node) *tree.Node {
+	if canonicalKey == "containers" && v != nil && v.Kind == tree.Seq {
+		return mergeContainers(tree.NewSeq(nil), v)
+	}
+	return v
+}
 
 // ApplyOverlay returns the result of layering ov on top of base. Both trees
 // must have normalized keys and be mappings.
@@ -22,7 +75,7 @@ func ApplyOverlay(base, ov *tree.Node) (*tree.Node, error) {
 	if ov == nil || ov.Kind != tree.Map {
 		return nil, fmt.Errorf("yamlgrit: overlay manifest must be a mapping")
 	}
-	return mergeMaps(base, ov), nil
+	return mergeMaps(base, ov, false), nil
 }
 
 // ApplyOverlays layers overlays on top of base in the order given.
@@ -40,11 +93,18 @@ func ApplyOverlays(base *tree.Node, overlays []*tree.Node) (*tree.Node, error) {
 	return out, nil
 }
 
-func mergeMaps(base, ov *tree.Node) *tree.Node {
+// mergeMaps merges the overlay mapping ov on top of base. inContainer marks
+// that this mapping is a containers[] element, where image and
+// security-context are platform-owned paths.
+func mergeMaps(base, ov *tree.Node, inContainer bool) *tree.Node {
 	out := &tree.Node{Kind: tree.Map, Pairs: make([]tree.Pair, 0, len(base.Pairs)+len(ov.Pairs))}
 	out.Pairs = append(out.Pairs, base.Pairs...)
 
 	for _, p := range ov.Pairs {
+		canonical := normalize.Key(p.Key)
+		if isProtectedKey(canonical, inContainer) {
+			continue
+		}
 		index := -1
 		for i := len(out.Pairs) - 1; i >= 0; i-- {
 			if out.Pairs[i].Key == p.Key {
@@ -53,13 +113,13 @@ func mergeMaps(base, ov *tree.Node) *tree.Node {
 			}
 		}
 		if index < 0 {
-			out.Pairs = append(out.Pairs, tree.Pair{Key: p.Key, Value: p.Value})
+			out.Pairs = append(out.Pairs, tree.Pair{Key: p.Key, Value: adoptNewOverlayValue(canonical, p.Value)})
 			continue
 		}
 		current := out.Pairs[index].Value
 		if current != nil && p.Value != nil {
 			if current.Kind == tree.Map && p.Value.Kind == tree.Map {
-				out.Pairs[index].Value = mergeMaps(current, p.Value)
+				out.Pairs[index].Value = mergeMaps(current, p.Value, false)
 				continue
 			}
 			if p.Key == "containers" && current.Kind == tree.Seq && p.Value.Kind == tree.Seq {
@@ -80,7 +140,7 @@ func mergeContainers(base, ov *tree.Node) *tree.Node {
 	for _, item := range ov.Items {
 		name, ok := containerName(item)
 		if !ok {
-			out.Items = append(out.Items, item)
+			out.Items = append(out.Items, stripProtectedContainerKeys(item))
 			continue
 		}
 		index := -1
@@ -91,10 +151,10 @@ func mergeContainers(base, ov *tree.Node) *tree.Node {
 			}
 		}
 		if index < 0 {
-			out.Items = append(out.Items, item)
+			out.Items = append(out.Items, stripProtectedContainerKeys(item))
 			continue
 		}
-		out.Items[index] = mergeMaps(out.Items[index], item)
+		out.Items[index] = mergeMaps(out.Items[index], item, true)
 	}
 	return out
 }

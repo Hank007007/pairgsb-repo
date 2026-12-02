@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"yamlgrit/internal/normalize"
 	"yamlgrit/internal/tree"
 )
 
@@ -132,7 +133,11 @@ func collectUnknown(n *tree.Node, schema *Field, path string, unknown *[]string)
 			return
 		}
 		for _, p := range n.Pairs {
-			child, ok := schema.Fields[p.Key]
+			// Schema entries are keyed by canonical names, so match on the
+			// normalized form; the reported path keeps the spelling as it
+			// appears in the document (decode-rules.md 3.2).
+			canonical := normalize.Key(p.Key)
+			child, ok := schema.Fields[canonical]
 			childPath := joinPath(path, p.Key)
 			if !ok {
 				*unknown = append(*unknown, childPath)

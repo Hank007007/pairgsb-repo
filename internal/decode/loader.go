@@ -65,6 +65,9 @@ func (l *Loader) Decode(doc *yaml.Node) (*tree.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := CheckUnknownFields(root, ServiceManifestSchema, l.opts.StrictFields); err != nil {
+		return nil, err
+	}
 	root, err = normalize.NormalizeKeys(root)
 	if err != nil {
 		return nil, err

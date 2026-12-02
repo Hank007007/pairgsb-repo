@@ -44,26 +44,25 @@ func normalizeNode(n *tree.Node, path string) (*tree.Node, error) {
 	}
 	switch n.Kind {
 	case tree.Map:
-		duplicates := make(map[string]struct{}, len(n.Pairs))
+		// Duplicate detection is defined on canonical keys, not on the
+		// spelling in the file (decode-rules.md 3.1). The first key that
+		// occupies a canonical form is the reported one.
+		firstSpelling := make(map[string]string, len(n.Pairs))
 		for _, p := range n.Pairs {
-			if _, dup := duplicates[p.Key]; dup {
-				return nil, fmt.Errorf("yamlgrit: duplicate key %q at %s", p.Key, displayPath(path, p.Key))
+			canonical := Key(p.Key)
+			if first, dup := firstSpelling[canonical]; dup {
+				return nil, fmt.Errorf("yamlgrit: duplicate key %q at %s: canonical key %q was already used by %q",
+					p.Key, displayPath(path, p.Key), canonical, first)
 			}
-			duplicates[p.Key] = struct{}{}
+			firstSpelling[canonical] = p.Key
 		}
 		pairs := make([]tree.Pair, 0, len(n.Pairs))
-		index := make(map[string]int, len(n.Pairs))
 		for _, p := range n.Pairs {
 			canonical := Key(p.Key)
 			child, err := normalizeNode(p.Value, displayPath(path, canonical))
 			if err != nil {
 				return nil, err
 			}
-			if i, ok := index[canonical]; ok {
-				pairs[i] = tree.Pair{Key: canonical, Value: child, Merged: p.Merged}
-				continue
-			}
-			index[canonical] = len(pairs)
 			pairs = append(pairs, tree.Pair{Key: canonical, Value: child, Merged: p.Merged})
 		}
 		return &tree.Node{Kind: tree.Map, Pairs: pairs}, nil

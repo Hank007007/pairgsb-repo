@@ -68,15 +68,6 @@ func run(basePath string, opts options) (*result, error) {
 		return nil, fmt.Errorf("yamlgrit: load base manifest: %w", err)
 	}
 
-	baseSpec, err := decode.DecodeSpec(base)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := policy.Check(baseSpec); err != nil {
-		return nil, err
-	}
-
 	var overlays []*tree.Node
 	for i, path := range opts.overlays {
 		ov, err := loader.LoadFile(path)
@@ -93,6 +84,12 @@ func run(basePath string, opts options) (*result, error) {
 
 	final, err := decode.DecodeSpec(merged)
 	if err != nil {
+		return nil, err
+	}
+
+	// Admission runs on the merged document, which is exactly what dispatch
+	// receives (docs/admission-policy.md 7.1).
+	if err := policy.Check(final); err != nil {
 		return nil, err
 	}
 

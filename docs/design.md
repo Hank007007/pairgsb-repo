@@ -94,16 +94,14 @@ Owns the consent decision and the consent store.
 
 Given a user, a client, and a requested scope set, it answers one of:
 
-- **no consent needed** — a record exists for this user and client whose
-  scopes cover every requested scope;
+- **no consent needed** — the user must not be prompted;
 - **consent needed** — the user must approve;
 - **silent failure** — under `prompt=none`, no interactive page is allowed, so
   the outcome is `login_required` or `consent_required`.
 
-The decision depends on scope coverage (§7.3), not on mere existence of a
-record. `prompt=consent` forces approval; `prompt=login` requires
-re-authentication first. A request for a wider scope than was approved must
-not be granted silently.
+The decision is governed by the coverage rule in §7.3 of the authorize spec.
+`prompt=consent` forces approval; `prompt=login` requires re-authentication
+first.
 Recording approval stores the user, the client, and the approved scope set.
 
 ### 2.7 `src/authorize/code.js`

@@ -39,7 +39,12 @@ func Decompress(data []byte, lim Limits) ([]byte, error) {
 		return nil, ErrInvalidZlib
 	}
 	defer zr.Close()
-	out, err := io.ReadAll(zr)
+
+	var src io.Reader = zr
+	if lim.MaxInflated > 0 && lim.MaxInflated < maxInt {
+		src = &io.LimitedReader{R: zr, N: int64(lim.MaxInflated) + 1}
+	}
+	out, err := io.ReadAll(src)
 	if err != nil {
 		return nil, ErrInvalidZlib
 	}
@@ -48,3 +53,5 @@ func Decompress(data []byte, lim Limits) ([]byte, error) {
 	}
 	return out, nil
 }
+
+const maxInt = int(^uint(0) >> 1)

@@ -50,12 +50,15 @@ func (r *Registry) Add(key envelope.Key) error {
 func (r *Registry) Resolve(issuer, kid string) (envelope.Key, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for _, iss := range r.order {
-		if k, ok := r.byIssuer[iss][kid]; ok {
-			return k, nil
-		}
+	byKid, ok := r.byIssuer[issuer]
+	if !ok {
+		return envelope.Key{}, ErrKeyNotFound
 	}
-	return envelope.Key{}, ErrKeyNotFound
+	k, ok := byKid[kid]
+	if !ok {
+		return envelope.Key{}, ErrKeyNotFound
+	}
+	return k, nil
 }
 
 // Len reports how many issuers are registered.

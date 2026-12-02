@@ -54,9 +54,23 @@ func decodeParts(token string) (*parts, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: signature segment", ErrMalformed)
 	}
-	var h Header
-	if err := json.Unmarshal(headerRaw, &h); err != nil {
+	var wire struct {
+		KID    string          `json:"kid"`
+		Issuer string          `json:"iss"`
+		Alg    string          `json:"alg"`
+		Crit   json.RawMessage `json:"crit"`
+	}
+	if err := json.Unmarshal(headerRaw, &wire); err != nil {
 		return nil, fmt.Errorf("%w: header json", ErrHeader)
+	}
+	h := Header{KID: wire.KID, Issuer: wire.Issuer, Alg: wire.Alg}
+	if len(wire.Crit) > 0 {
+		if strings.TrimSpace(string(wire.Crit)) == "null" {
+			return nil, fmt.Errorf("%w: crit must be a string array", ErrHeader)
+		}
+		if err := json.Unmarshal(wire.Crit, &h.Crit); err != nil {
+			return nil, fmt.Errorf("%w: crit must be a string array", ErrHeader)
+		}
 	}
 	return &parts{
 		header:       h,
@@ -118,9 +132,7 @@ func Open(token string, reg Resolver, lim envelope.Limits) (*Session, error) {
 	if err := validateHeader(p.header); err != nil {
 		return nil, err
 	}
-
-	raw, err := envelope.Decompress(p.payload, lim)
-	if err != nil {
+	if err := checkCritical(p.header); err != nil {
 		return nil, err
 	}
 
@@ -129,6 +141,11 @@ func Open(token string, reg Resolver, lim envelope.Limits) (*Session, error) {
 		return nil, err
 	}
 	if err := envelope.Verify(p.signingInput, p.sig, key, p.header.Alg); err != nil {
+		return nil, err
+	}
+
+	raw, err := envelope.Decompress(p.payload, lim)
+	if err != nil {
 		return nil, err
 	}
 
@@ -147,6 +164,9 @@ func ParseUnverified(token string, lim envelope.Limits) (map[string]any, error) 
 		return nil, err
 	}
 	if err := validateHeader(p.header); err != nil {
+		return nil, err
+	}
+	if err := checkCritical(p.header); err != nil {
 		return nil, err
 	}
 	raw, err := envelope.Decompress(p.payload, lim)

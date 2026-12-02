@@ -23,20 +23,10 @@ func Encode(b []byte) string {
 
 // DecodeSegment decodes a single dot-separated segment of an envelope.
 func DecodeSegment(s string) ([]byte, error) {
-	if s == "" {
+	if !isCanonical(s) {
 		return nil, ErrInvalidSegment
 	}
-	body := strings.TrimRight(s, "=")
-	body = strings.NewReplacer("+", "-", "/", "_").Replace(body)
-	if end := strings.IndexFunc(body, func(r rune) bool {
-		return !strings.ContainsRune(alphabet, r)
-	}); end >= 0 {
-		body = body[:end]
-	}
-	if body == "" {
-		return nil, ErrInvalidSegment
-	}
-	out, err := base64.RawURLEncoding.DecodeString(body)
+	out, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
 		return nil, ErrInvalidSegment
 	}
@@ -49,8 +39,10 @@ func isCanonical(s string) bool {
 	if s == "" {
 		return false
 	}
-	if strings.ContainsAny(s, "=+/ \t\r\n") {
-		return false
+	for _, r := range s {
+		if r > 0x7f || !strings.ContainsRune(alphabet, r) {
+			return false
+		}
 	}
 	b, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {

@@ -39,6 +39,9 @@ func ParseClaims(data []byte) (map[string]any, error) {
 		if err := json.Unmarshal(raw, &value); err != nil {
 			return nil, fmt.Errorf("%w: value of %q", ErrInvalidClaim, key)
 		}
+		if _, exists := claims[key]; exists {
+			return nil, fmt.Errorf("%w: duplicate claim %q", ErrInvalidClaim, key)
+		}
 		claims[key] = value
 		sc.skipSpace()
 		if sc.eof() {

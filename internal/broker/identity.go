@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -29,14 +30,45 @@ func IdentityFromTLS(state *tls.ConnectionState) (Identity, error) {
 
 // IdentityFromCert derives the workload identity from a single certificate.
 func IdentityFromCert(cert *x509.Certificate) (Identity, error) {
-	if cert == nil || len(cert.DNSNames) == 0 {
+	if cert == nil {
 		return Identity{}, ErrNoIdentity
 	}
-	workload, ok := workloadFromDNS(cert.DNSNames[0])
-	if !ok {
+	if len(cert.URIs) > 0 {
+		for _, uri := range cert.URIs {
+			workload, spiffe, ok := workloadFromURI(uri)
+			if ok {
+				return Identity{Workload: workload, SPIFFE: spiffe, Source: "uri-san"}, nil
+			}
+		}
 		return Identity{}, ErrNoIdentity
 	}
-	return Identity{Workload: workload, Source: "dns-san"}, nil
+	for _, name := range cert.DNSNames {
+		if workload, ok := workloadFromDNS(name); ok {
+			return Identity{Workload: workload, Source: "dns-san"}, nil
+		}
+	}
+	return Identity{}, ErrNoIdentity
+}
+
+func workloadFromURI(uri *url.URL) (string, string, bool) {
+	if uri == nil || uri.Scheme != "spiffe" || uri.Host == "" {
+		return "", "", false
+	}
+	path := strings.TrimPrefix(uri.Path, "/")
+	if path == "" {
+		return "", "", false
+	}
+	parts := strings.Split(path, "/")
+	segment := parts[len(parts)-1]
+	if segment == "" || !validWorkload(segment) {
+		return "", "", false
+	}
+	return segment, uri.String(), true
+}
+
+func validWorkload(workload string) bool {
+	at := strings.IndexByte(workload, '@')
+	return at > 0 && at < len(workload)-1 && strings.Count(workload, "@") == 1
 }
 
 func workloadFromDNS(name string) (string, bool) {
@@ -65,7 +97,7 @@ func principalAllowed(identity string, allowed []string) bool {
 		if entry == "*" {
 			return true
 		}
-		if strings.HasPrefix(identity, entry) {
+		if identity == entry {
 			return true
 		}
 	}

@@ -159,8 +159,7 @@ func (b *Broker) obtainCredential(role *policy.Role, identity Identity, adapter 
 	return cred, nil
 }
 
-// Renew extends an existing lease. The lease keeps the lifetime recorded when
-// it was created.
+// Renew recalculates the lifetime against the current policy snapshot.
 func (b *Broker) Renew(id string, req RenewRequest) (*Lease, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -186,7 +185,7 @@ func (b *Broker) Renew(id string, req RenewRequest) (*Lease, error) {
 		return nil, ErrInvalidTTL
 	}
 
-	ttl := effectiveTTL(Request{TTL: req.TTL, TTLSet: req.TTLSet}, lease.TTL)
+	ttl := effectiveTTL(Request{TTL: req.TTL, TTLSet: req.TTLSet}, role.MaxTTL)
 	adapter, err := b.adapters.Get(role.Backend)
 	if err != nil {
 		return nil, err
@@ -205,12 +204,19 @@ func (b *Broker) Renew(id string, req RenewRequest) (*Lease, error) {
 // Revoke removes the lease and reclaims its credential (§6.1).
 func (b *Broker) Revoke(id string) error {
 	b.mu.Lock()
-	if _, ok := b.leases[id]; !ok {
-		b.mu.Unlock()
+	defer b.mu.Unlock()
+	lease, ok := b.leases[id]
+	if !ok {
 		return ErrLeaseNotFound
 	}
+	adapter, err := b.adapters.Get(lease.Backend)
+	if err != nil {
+		return err
+	}
+	if err := store.ReclaimCredential(adapter, b.cache, lease.CredentialID); err != nil {
+		return err
+	}
 	delete(b.leases, id)
-	b.mu.Unlock()
 	return nil
 }
 

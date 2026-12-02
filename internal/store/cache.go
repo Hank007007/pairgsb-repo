@@ -39,16 +39,17 @@ func (c *Cache) SetClock(now func() time.Time) {
 	c.mu.Unlock()
 }
 
-// cacheKey identifies a reusable credential by role, backend, and TTL.
-func cacheKey(role, backend string, ttl time.Duration) string {
-	return strings.Join([]string{role, backend, ttl.String()}, "|")
+// cacheKey identifies a reusable credential by role, backend, policy revision,
+// and TTL.
+func cacheKey(role, backend, revision string, ttl time.Duration) string {
+	return strings.Join([]string{role, backend, revision, ttl.String()}, "|")
 }
 
 // Lookup returns a live credential for the key, if one is cached.
 func (c *Cache) Lookup(role, backend, revision string, ttl time.Duration) (Credential, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	key := cacheKey(role, backend, ttl)
+	key := cacheKey(role, backend, revision, ttl)
 	entry, ok := c.entries[key]
 	if !ok {
 		return Credential{}, false
@@ -64,7 +65,7 @@ func (c *Cache) Lookup(role, backend, revision string, ttl time.Duration) (Crede
 func (c *Cache) Put(role, backend, revision string, ttl time.Duration, cred Credential) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.entries[cacheKey(role, backend, ttl)] = CachedCredential{
+	c.entries[cacheKey(role, backend, revision, ttl)] = CachedCredential{
 		Role:     role,
 		Backend:  backend,
 		TTL:      ttl,
@@ -77,7 +78,7 @@ func (c *Cache) Put(role, backend, revision string, ttl time.Duration, cred Cred
 func (c *Cache) Remove(role, backend, revision string, ttl time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.entries, cacheKey(role, backend, ttl))
+	delete(c.entries, cacheKey(role, backend, revision, ttl))
 }
 
 // RemoveCredential drops every entry holding the given credential id.
@@ -98,7 +99,7 @@ func (c *Cache) Len() int {
 	return len(c.entries)
 }
 
-// Snapshots returns a copy of the cached entries keyed by role/backend/ttl.
+// Snapshots returns a copy of the cached entries.
 func (c *Cache) Snapshots() []CachedCredential {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -264,10 +265,13 @@ func bareRoleName(raw []byte) string {
 }
 
 // buildRole turns one role document into a Role. max_ttl and
-// max_leases_per_identity are normalised here; a malformed max_ttl yields
-// DefaultMaxTTL rather than an error.
+// max_leases_per_identity are normalised here; a missing or malformed max_ttl
+// invalidates the role document.
 func buildRole(name, revision string, rf *roleFile) (*Role, error) {
-	maxTTL, _ := ParseTTL(rf.MaxTTL)
+	maxTTL, err := ParseTTL(rf.MaxTTL)
+	if err != nil {
+		return nil, err
+	}
 	backend := strings.TrimSpace(rf.Backend)
 	if backend == "" {
 		backend = "primary"
@@ -292,27 +296,51 @@ func buildRole(name, revision string, rf *roleFile) (*Role, error) {
 }
 
 // ParseTTL converts a YAML scalar to a duration (§3.2, §3.3). Scalars are read
-// as integer seconds; a value that does not have that shape resolves to
-// DefaultMaxTTL.
+// as integer seconds. Missing, non-positive, and malformed values are errors.
 func ParseTTL(v any) (time.Duration, error) {
+	var ttl time.Duration
 	switch t := v.(type) {
 	case nil:
-		return DefaultMaxTTL, nil
+		return 0, fmt.Errorf("max_ttl is required")
 	case time.Duration:
-		return t, nil
+		ttl = t
 	case string:
-		seconds, err := strconv.Atoi(strings.TrimSpace(t))
-		if err != nil {
-			return DefaultMaxTTL, nil
+		s := strings.TrimSpace(t)
+		if s == "" {
+			return 0, fmt.Errorf("max_ttl is empty")
 		}
-		return time.Duration(seconds) * time.Second, nil
+		if seconds, err := strconv.ParseInt(s, 10, 64); err == nil {
+			if seconds > math.MaxInt64/int64(time.Second) || seconds < math.MinInt64/int64(time.Second) {
+				return 0, fmt.Errorf("max_ttl %q overflows time.Duration", s)
+			}
+			ttl = time.Duration(seconds) * time.Second
+		} else {
+			parsed, err := time.ParseDuration(s)
+			if err != nil {
+				return 0, fmt.Errorf("max_ttl %q is not a valid duration: %w", s, err)
+			}
+			ttl = parsed
+		}
 	case int:
-		return time.Duration(t) * time.Second, nil
+		if int64(t) > math.MaxInt64/int64(time.Second) || int64(t) < math.MinInt64/int64(time.Second) {
+			return 0, fmt.Errorf("max_ttl %d overflows time.Duration", t)
+		}
+		ttl = time.Duration(t) * time.Second
 	case int64:
-		return time.Duration(t) * time.Second, nil
-	case float64:
-		return time.Duration(t * float64(time.Second)), nil
+		if t > math.MaxInt64/int64(time.Second) || t < math.MinInt64/int64(time.Second) {
+			return 0, fmt.Errorf("max_ttl %d overflows time.Duration", t)
+		}
+		ttl = time.Duration(t) * time.Second
+	case uint64:
+		if t > uint64(math.MaxInt64/int64(time.Second)) {
+			return 0, fmt.Errorf("max_ttl %d overflows time.Duration", t)
+		}
+		ttl = time.Duration(t) * time.Second
 	default:
-		return DefaultMaxTTL, nil
+		return 0, fmt.Errorf("max_ttl has unsupported type %T", v)
 	}
+	if ttl <= 0 {
+		return 0, fmt.Errorf("max_ttl must be greater than zero")
+	}
+	return ttl, nil
 }

@@ -1,0 +1,46 @@
+maxDepth 64
+
+type user
+{
+    relation manager: user
+    permission can_manage: manager
+}
+
+type group
+{
+    relation member: user | group#member
+    permission view: member
+}
+
+type folder
+{
+    relation parent: folder
+    relation owner: user
+    relation viewer: user | group#member | user:*
+    relation auditor: user | group#member
+    relation blocked: user | group#member
+
+    permission view: viewer + owner + auditor + parent->view but_not blocked
+    permission edit: owner
+}
+
+type document
+{
+    relation parent: folder
+    relation owner: user
+    relation viewer: user | group#member | user:* | document#viewer
+    relation editor: user | group#member | user:*
+    relation blocked: user | group#member
+
+    permission view: viewer + editor + parent->view but_not blocked
+    permission edit: editor + owner
+}
+
+type project
+{
+    relation viewer: user | group#member | user:*
+    relation owner: user
+    relation parent: folder
+
+    permission view: viewer + owner + parent->view
+}

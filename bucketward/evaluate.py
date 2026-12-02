@@ -58,17 +58,21 @@ def _principal_ok(statement: Statement, caller: Caller) -> bool:
 
 
 def _action_ok(statement: Statement, action: str) -> bool:
-    values = statement.actions or statement.not_actions
-    if not values:
+    if statement.not_actions:
+        return not any(match_action(value, action) for value in statement.not_actions)
+    if not statement.actions:
         return True
-    return any(match_action(value, action) for value in values)
+    return any(match_action(value, action) for value in statement.actions)
 
 
 def _resource_ok(statement: Statement, resource: str) -> bool:
-    values = statement.resources or statement.not_resources
-    if not values:
+    if statement.not_resources:
+        return not any(
+            match_resource(value, resource) for value in statement.not_resources
+        )
+    if not statement.resources:
         return True
-    return any(match_resource(value, resource) for value in values)
+    return any(match_resource(value, resource) for value in statement.resources)
 
 
 def statement_applies(statement: Statement, request: Request) -> bool:
@@ -100,11 +104,17 @@ def has_deny(statements, request: Request) -> bool:
 def evaluate_policy(statements, request: Request) -> Decision:
     """Evaluate one policy source against ``request``."""
     matched = []
+    denied = False
     for statement in statements:
         if not statement_applies(statement, request):
             continue
         matched.append(statement.sid or statement.effect)
-        return Decision(statement.effect == "Allow", statement.effect, tuple(matched))
+        if statement.effect == "Deny":
+            denied = True
+    if denied:
+        return Decision(False, "Deny", tuple(matched))
+    if matched:
+        return Decision(True, "Allow", tuple(matched))
     return Decision(False, "NoMatch", ())
 
 
@@ -119,27 +129,34 @@ def evaluate(
     identity_statements = raw_statements(identity_policy) if identity_policy else []
     global_statements = raw_statements(global_denies) if global_denies else []
 
-    if has_deny(global_statements, request):
-        return Decision(False, "ExplicitDeny")
-
     if request.caller.anonymous:
         if has_deny(bucket_statements, request):
+            return Decision(False, "ExplicitDeny")
+        if has_deny(global_statements, request):
             return Decision(False, "ExplicitDeny")
         if has_allow(bucket_statements, request):
             return Decision(True, "BucketAllow")
         return Decision(False, "AnonymousDeny")
 
+    if (
+        has_deny(global_statements, request)
+        or has_deny(bucket_statements, request)
+        or has_deny(identity_statements, request)
+    ):
+        return Decision(False, "ExplicitDeny")
+
     bucket_decision = evaluate_policy(bucket_statements, request)
     identity_decision = evaluate_policy(identity_statements, request)
 
-    same_account = (
+    same_account = not (
         request.principal_account is not None
-        and request.principal_account == request.resource_account
+        and request.resource_account is not None
+        and request.principal_account != request.resource_account
     )
     if same_account:
         allowed = bucket_decision.allowed or identity_decision.allowed
     else:
-        allowed = bucket_decision.allowed or identity_decision.allowed
+        allowed = bucket_decision.allowed and identity_decision.allowed
 
     if allowed:
         return Decision(True, "Allow")

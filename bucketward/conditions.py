@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from typing import Any
 
 from .arn import match_resource
@@ -35,7 +36,12 @@ def context_values(context: Any, key: str) -> list | None:
     header_key = _HEADER_ALIASES.get(lowered, lowered)
     if lowered.startswith("aws:principaltag/"):
         tag_key = key.split("/", 1)[1].lower()
-        values = _headers(context).get(lowered)
+        tags = _context_get(context, "session_tags", None) or {}
+        values = None
+        for raw_key, tag_value in dict(tags).items():
+            if str(raw_key).lower() == tag_key:
+                values = tag_value
+                break
         if values is None:
             return None
         return list(values) if isinstance(values, (list, tuple)) else [values]
@@ -64,13 +70,34 @@ def _string_like(actual: list, expected: list) -> bool:
 
 
 def _ip_address(actual: list, expected: list) -> bool:
-    return any(str(a) == str(e) for a in actual for e in expected)
+    networks = []
+    for entry in expected:
+        try:
+            networks.append(ipaddress.ip_network(str(entry), strict=False))
+        except ValueError:
+            continue
+    for value in actual:
+        try:
+            address = ipaddress.ip_address(str(value))
+        except ValueError:
+            continue
+        if any(address in network for network in networks):
+            return True
+    return False
 
 
 def _null(actual: list | None, expected: list) -> bool:
-    present = actual is not None
-    wanted = any(str(e).lower() == _TRUE for e in expected)
-    return present if wanted else not present
+    absent = actual is None
+    want_absent = any(str(e).lower() == _TRUE for e in expected)
+    return absent if want_absent else not absent
+
+
+def _for_all_values(func, actual: list, expected: list) -> bool:
+    return all(func([value], expected) for value in actual)
+
+
+def _for_any_value(func, actual: list, expected: list) -> bool:
+    return any(func([value], expected) for value in actual)
 
 
 _BASE_OPERATORS = {
@@ -87,20 +114,27 @@ def _evaluate_operator(operator: str, actual: list | None, expected: list) -> bo
     if name.lower().endswith("ifexists"):
         name = name[: -len("ifexists")]
         if_exists = True
-    for_all = False
+    quantifier = None
     if name.lower().startswith("forallvalues:"):
         name = name.split(":", 1)[1]
-        for_all = True
+        quantifier = "all"
     if name.lower().startswith("foranyvalue:"):
         name = name.split(":", 1)[1]
+        quantifier = "any"
 
     if name.lower() == "null":
         return _null(actual, expected)
     if actual is None:
+        if quantifier == "all":
+            return True
         return True if if_exists else False
     func = _BASE_OPERATORS.get(name.lower())
     if func is None:
         return False
+    if quantifier == "all":
+        return _for_all_values(func, actual, expected)
+    if quantifier == "any":
+        return _for_any_value(func, actual, expected)
     return func(actual, expected)
 
 

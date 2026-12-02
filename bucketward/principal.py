@@ -55,13 +55,19 @@ def match_principal(principal, caller: Caller) -> bool:
     if isinstance(principal, str):
         return principal in _caller_identifiers(caller)
     if isinstance(principal, dict):
+        identifiers = _caller_identifiers(caller)
         for key, entry in principal.items():
-            if str(key).upper() != "AWS":
+            kind = str(key).upper()
+            if kind == "AWS" and caller.kind not in ("aws", "anonymous"):
                 continue
-            if "*" in _as_tuple(entry):
+            if kind == "SERVICE" and caller.kind != "service":
+                continue
+            if kind == "FEDERATED" and caller.kind != "federated":
+                continue
+            if caller.kind != "anonymous" and "*" in _as_tuple(entry):
                 return True
             for value in _as_tuple(entry):
-                if value in _caller_identifiers(caller):
+                if value in identifiers:
                     return True
         return False
     return False
@@ -76,13 +82,19 @@ def match_not_principal(not_principal, caller: Caller) -> bool:
     if isinstance(not_principal, str):
         return not_principal not in _caller_identifiers(caller)
     if isinstance(not_principal, dict):
+        identifiers = _caller_identifiers(caller)
         for key, entry in not_principal.items():
-            if str(key).upper() != "AWS":
-                return True
-            if "*" in _as_tuple(entry):
+            kind = str(key).upper()
+            if kind == "AWS" and caller.kind not in ("aws", "anonymous"):
+                continue
+            if kind == "SERVICE" and caller.kind != "service":
+                continue
+            if kind == "FEDERATED" and caller.kind != "federated":
+                continue
+            if caller.kind != "anonymous" and "*" in _as_tuple(entry):
                 return False
             for value in _as_tuple(entry):
-                if value in _caller_identifiers(caller):
+                if value in identifiers:
                     return False
         return True
     return True

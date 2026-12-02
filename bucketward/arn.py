@@ -54,10 +54,15 @@ def arn_account(value: str | None) -> str | None:
 
 def wildcard_to_regex(pattern: str) -> str:
     """Translate a wildcard pattern into a regular expression source."""
-    regex = pattern.replace("/*", ".*")
-    regex = regex.replace("*", ".*")
-    regex = regex.replace("?", r"\?")
-    return regex
+    pieces = []
+    for char in pattern:
+        if char == "*":
+            pieces.append(".*")
+        elif char == "?":
+            pieces.append(".")
+        else:
+            pieces.append(re.escape(char))
+    return "".join(pieces)
 
 
 def match_resource(pattern: str, resource: str) -> bool:
@@ -65,7 +70,7 @@ def match_resource(pattern: str, resource: str) -> bool:
     if not isinstance(pattern, str) or not isinstance(resource, str):
         return False
     try:
-        return re.search(wildcard_to_regex(pattern), resource) is not None
+        return re.fullmatch(wildcard_to_regex(pattern), resource) is not None
     except re.error:
         return False
 

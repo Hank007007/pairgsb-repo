@@ -72,7 +72,24 @@ class Gateway:
     _cache: dict = field(default_factory=dict)
 
     def cache_key(self, request: Request, version: str) -> tuple:
-        return (request.action, request.resource)
+        context = request.context
+        if isinstance(context, dict):
+            context_key = tuple(
+                sorted((key, _freeze(value)) for key, value in context.items())
+            )
+        else:
+            context_key = context
+        return (
+            version,
+            request.caller.kind,
+            request.caller.arn,
+            request.caller.service,
+            request.caller.account,
+            request.action,
+            request.resource,
+            request.bucket_account,
+            context_key,
+        )
 
     def invalidate(self) -> None:
         self._cache.clear()
@@ -120,3 +137,11 @@ def _bucket_from_resource(resource: str) -> str:
         return parse_arn(resource).resource.split("/", 1)[0]
     except (TypeError, ValueError):
         return ""
+
+
+def _freeze(value: Any):
+    if isinstance(value, dict):
+        return tuple(sorted((key, _freeze(item)) for key, item in value.items()))
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    return value

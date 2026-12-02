@@ -1,0 +1,8 @@
+{
+  "metric": "http_requests_total",
+  "policy_ver": "v1",
+  "matchers": [
+    { "key": "job", "op": "=", "value": "api" },
+    { "key": "method", "op": "=~", "value": "GET|POST" }
+  ]
+}

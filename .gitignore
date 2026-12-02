@@ -1,0 +1,33 @@
+# Build artifacts
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Test and coverage output
+coverage.out
+coverage.html
+coverage.txt
+profile.cov
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Editor and operating-system files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local environment files
+.env
+.env.*
+.build.prompt.txt
+.scratch/

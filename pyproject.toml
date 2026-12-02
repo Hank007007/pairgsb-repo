@@ -1,0 +1,11 @@
+[project]
+name = "chainmint"
+version = "0.1.0"
+description = "Internal RFC 8693 token exchange service"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

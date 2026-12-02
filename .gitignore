@@ -1,0 +1,27 @@
+# Build output
+/bin/
+/dist/
+/secretgrate
+/secretgrate.exe
+*.exe
+*.test
+*.out
+
+# Coverage and profiles
+coverage.txt
+coverage.out
+*.prof
+
+# Local editor / OS cruft
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Local scanner artifacts
+/reports/
+*.sarif
+
+# Local build notes
+.build.prompt.txt

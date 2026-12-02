@@ -3,6 +3,9 @@ package gateway
 import (
 	"errors"
 	"fmt"
+	"sort"
+	"strconv"
+	"strings"
 	"sync"
 
 	"aclwarden/internal/acl"
@@ -39,20 +42,21 @@ func NewHandler(root *tree.Node) *Handler {
 
 // Handle answers req.
 func (h *Handler) Handle(req Request) Decision {
-	node, _ := h.root.Lookup(req.Path)
+	node, ancestors := h.root.Lookup(req.Path)
 	if node == nil {
 		return Decision{Allowed: false, Reason: "path not found"}
 	}
-	key := decisionKey(node, req.Want)
+	key := decisionKey(node, ancestors, req)
 
 	h.mu.Lock()
+	h.invalidateOldVersionsLocked(node.ID, node.Version)
 	allowed, hit := h.cache[key]
 	h.mu.Unlock()
 	if hit {
 		return Decision{Allowed: allowed, Reason: "cached"}
 	}
 
-	allowed = h.authorize(req, node)
+	allowed = h.authorize(req, node, ancestors)
 
 	h.mu.Lock()
 	h.cache[key] = allowed
@@ -65,14 +69,55 @@ func (h *Handler) Handle(req Request) Decision {
 }
 
 // authorize evaluates req against node.
-func (h *Handler) authorize(req Request, node *tree.Node) bool {
-	p := acl.Check(req.Cred, node.ACL, node.UID, node.GID)
+func (h *Handler) authorize(req Request, node *tree.Node, ancestors []*tree.Node) bool {
+	for _, dir := range ancestors {
+		p := acl.CheckWithGroups(req.Cred, dir.ACL, dir.UID, dir.GID)
+		if !p.Has(acl.Exec) {
+			return false
+		}
+	}
+
+	p := acl.CheckWithGroups(req.Cred, node.ACL, node.UID, node.GID)
 	return p.Has(req.Want)
 }
 
 // decisionKey derives the cache key for a decision.
-func decisionKey(node *tree.Node, want acl.Perm) string {
-	return fmt.Sprintf("%d:%d", node.ID, uint8(want))
+func decisionKey(node *tree.Node, ancestors []*tree.Node, req Request) string {
+	gids := make([]uint32, 0, len(req.Cred.Groups)+1)
+	gids = append(gids, req.Cred.GID)
+	gids = append(gids, req.Cred.Groups...)
+	sort.Slice(gids, func(i, j int) bool { return gids[i] < gids[j] })
+
+	names := append([]string(nil), req.Cred.GroupNames...)
+	sort.Strings(names)
+
+	key := fmt.Sprintf("%d:%d:%d:%d:%d:%s:%q:%d:%q",
+		node.ID, node.Version, node.UID, node.GID, req.Cred.UID, gidList(gids),
+		req.Cred.User, uint8(req.Want), strings.Join(names, "\x00"))
+	for _, dir := range ancestors {
+		key += fmt.Sprintf("|%d:%d:%d:%d", dir.ID, dir.Version, dir.UID, dir.GID)
+	}
+	return key
+}
+
+func gidList(gids []uint32) string {
+	parts := make([]string, len(gids))
+	for i, g := range gids {
+		parts[i] = strconv.FormatUint(uint64(g), 10)
+	}
+	return strings.Join(parts, ",")
+}
+
+// invalidateOldVersionsLocked drops decisions cached for earlier versions of
+// the node whose current version is version.
+func (h *Handler) invalidateOldVersionsLocked(nodeID, version uint64) {
+	current := fmt.Sprintf("%d:%d:", nodeID, version)
+	prefix := fmt.Sprintf("%d:", nodeID)
+	for k := range h.cache {
+		if strings.HasPrefix(k, prefix) && !strings.HasPrefix(k, current) {
+			delete(h.cache, k)
+		}
+	}
 }
 
 // Invalidate drops every cached decision for the node with the given id.

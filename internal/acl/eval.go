@@ -21,82 +21,76 @@ func CheckWithGroups(cred Cred, a *ACL, ownerUID, ownerGID uint32) Perm {
 	return effectivePerms(cred, a, ownerUID, ownerGID)
 }
 
-// effectivePerms returns the union of the permissions of every entry that
-// matches the credential.
+// effectivePerms selects the first matching category from §2.2 and returns
+// that category's permission set. Permission bits are never accumulated
+// across categories.
 func effectivePerms(cred Cred, a *ACL, ownerUID, ownerGID uint32) Perm {
-	var p Perm
+	if cred.UID == ownerUID {
+		if owner, ok := a.Owner(); ok {
+			return owner.Perm
+		}
+		return 0
+	}
+
 	for _, e := range a.Access {
-		if !entryMatches(e, cred, ownerUID, ownerGID) {
+		if e.Tag == TagUser && e.Name != "" && qualifierMatches(e.Name, cred.UID, cred.User) {
+			return maskIfPresent(a, e.Perm)
+		}
+	}
+
+	var groupPerms Perm
+	matchedGroup := false
+	for _, e := range a.Access {
+		if e.Tag != TagGroup || !groupEntryMatches(e, cred, ownerGID) {
 			continue
 		}
-		if e.Tag == TagMask {
-			continue
+		groupPerms |= e.Perm
+		matchedGroup = true
+	}
+	if matchedGroup {
+		return maskIfPresent(a, groupPerms)
+	}
+
+	if other, ok := a.Other(); ok {
+		return other.Perm
+	}
+	return 0
+}
+
+// maskIfPresent intersects p with the access mask, when one is present.
+func maskIfPresent(a *ACL, p Perm) Perm {
+	if a.MaskPresent {
+		if m, ok := a.Mask(); ok {
+			return p & m.Perm
 		}
-		if subjectToMask(e) {
-			p |= maskedPerms(a, e)
-			continue
-		}
-		p |= e.Perm
 	}
 	return p
 }
 
-// maskedPerms applies the ACL mask to an entry that is subject to it.
-func maskedPerms(a *ACL, e Entry) Perm {
-	if !a.MaskPresent {
-		return AllPerms
-	}
-	if e.Tag == TagGroup && e.Name != "" {
-		if m, ok := a.Mask(); ok {
-			return e.Perm & m.Perm
-		}
-	}
-	return e.Perm
-}
+// groupEntryMatches reports whether the owning group or a named group entry
+// matches any of the caller's groups.
+func groupEntryMatches(e Entry, cred Cred, ownerGID uint32) bool {
+	gids := make([]uint32, 0, len(cred.Groups)+1)
+	gids = append(gids, cred.GID)
+	gids = append(gids, cred.Groups...)
 
-// subjectToMask reports whether an entry participates in masking.
-func subjectToMask(e Entry) bool {
-	if e.Tag == TagUser && e.Name != "" {
-		return true
-	}
-	if e.Tag == TagGroup {
-		return true
-	}
-	return false
-}
-
-func entryMatches(e Entry, cred Cred, ownerUID, ownerGID uint32) bool {
-	switch e.Tag {
-	case TagUser:
-		if e.Name == "" {
-			return cred.UID == ownerUID
-		}
-		return qualifierMatches(e.Name, cred.UID, cred.User)
-	case TagGroup:
-		gids := make([]uint32, 0, len(cred.Groups)+1)
-		gids = append(gids, cred.GID)
-		gids = append(gids, cred.Groups...)
-		if e.Name == "" {
-			for _, g := range gids {
-				if g == ownerGID {
-					return true
-				}
-			}
-			return false
-		}
+	if e.Name == "" {
 		for _, g := range gids {
-			if qualifierMatches(e.Name, g, "") {
-				return true
-			}
-		}
-		for _, name := range cred.GroupNames {
-			if name != "" && name == e.Name {
+			if g == ownerGID {
 				return true
 			}
 		}
 		return false
-	case TagOther:
-		return true
+	}
+	for _, g := range gids {
+		if qualifierMatches(e.Name, g, "") {
+			return true
+		}
+	}
+	for _, name := range cred.GroupNames {
+		if name != "" && name == e.Name {
+			return true
+		}
 	}
 	return false
 }

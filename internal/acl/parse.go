@@ -106,7 +106,22 @@ func Parse(text string) (*ACL, error) {
 			}
 		}
 	}
+	if hasNamedEntries(a.Access) && !a.MaskPresent {
+		return nil, fmt.Errorf("%w: named entries require an access mask", ErrInvalidEntry)
+	}
+	if hasNamedEntries(a.Default) && !a.DefaultMaskPresent {
+		return nil, fmt.Errorf("%w: named entries require a default mask", ErrInvalidEntry)
+	}
 	return a, nil
+}
+
+func hasNamedEntries(entries []Entry) bool {
+	for _, e := range entries {
+		if e.Named() {
+			return true
+		}
+	}
+	return false
 }
 
 func entryKey(e Entry, isDefault bool) string {

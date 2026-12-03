@@ -1,0 +1,25 @@
+# Build output
+/bin/
+/dist/
+/kekcarousel
+/kekcarousel.exe
+*.exe
+*.test
+*.out
+
+# Coverage and profiles
+coverage.txt
+coverage.html
+*.prof
+
+# Editor and OS files
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local environment
+.env
+.env.local
+.build.prompt.txt

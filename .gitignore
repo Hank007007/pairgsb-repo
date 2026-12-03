@@ -1,0 +1,11 @@
+node_modules/
+coverage/
+.nyc_output/
+dist/
+build/
+tmp/
+.keycask/
+*.log
+*.tmp
+.DS_Store
+.build.prompt.txt

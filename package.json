@@ -1,0 +1,17 @@
+{
+  "name": "keycask",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tenant-scoped secret fetching client with in-process and on-disk caches.",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,27 @@
+# build output
+/relabel
+/relabel.exe
+/bin/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# go toolchain / test artifacts
+*.test
+*.out
+*.prof
+coverage*.txt
+coverage*.html
+
+# caches
+.gocache/
+.cache/
+
+# editor / OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

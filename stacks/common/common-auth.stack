@@ -1,0 +1,5 @@
+# Common auth fragment: password check and account checks.
+
+auth required pam_unix
+auth sufficient pam_unknown_user
+auth requisite pam_banned

@@ -1,0 +1,7 @@
+# SSH daemon service.
+
+@include common/common-auth
+
+auth     required  pam_maxtries
+account  required  pam_unknown_user
+session  required  substack  common/session-defaults

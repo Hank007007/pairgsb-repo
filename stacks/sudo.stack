@@ -1,0 +1,5 @@
+# Privilege escalation.
+
+auth     required  pam_unix
+auth     required  pam_banned
+account  required  pam_unknown_user

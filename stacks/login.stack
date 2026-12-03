@@ -1,0 +1,8 @@
+# Interactive login service.
+
+auth     required  pam_unix
+auth     sufficient pam_unknown_user
+account  required  pam_unknown_user
+account  required  pam_banned
+password required  pam_unix
+session  required  pam_session login open

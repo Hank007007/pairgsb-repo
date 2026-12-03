@@ -1,0 +1,4 @@
+# Shared session setup.
+
+session required pam_session keyring open
+session optional pam_session env open

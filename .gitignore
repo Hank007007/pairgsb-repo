@@ -1,0 +1,36 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+build/
+lib/
+out/
+coverage/
+
+# caches
+.cache/
+.npm/
+.eslintcache
+*.tsbuildinfo
+
+# logs and temp files
+*.log
+npm-debug.log*
+.tmp/
+tmp/
+scratch-*.mjs
+verify-*.mjs
+
+# harness prompt, not part of the repository content
+.build.prompt.txt
+
+# editor and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# local environment
+.env
+.env.*

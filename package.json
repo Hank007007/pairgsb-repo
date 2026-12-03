@@ -1,0 +1,15 @@
+{
+  "name": "bracketbend",
+  "version": "0.1.0",
+  "description": "Request parameter binding middleware for bracket-style form and query payloads",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "UNLICENSED"
+}

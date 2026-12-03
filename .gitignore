@@ -1,0 +1,11 @@
+node_modules/
+coverage/
+dist/
+build/
+.tmp/
+tmp/
+audit-log/
+*.log
+*.tgz
+.DS_Store
+.build.prompt.txt

@@ -1,0 +1,26 @@
+# Build output
+/breakseal
+/breakseal-approve
+/bin/
+/dist/
+*.exe
+*.exe~
+
+# Test and coverage output
+*.test
+*.out
+coverage.*
+*.prof
+
+# Runtime artifacts
+/audit.log
+*.log
+
+# Editor and OS noise
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local task scaffolding
+.build.prompt.txt

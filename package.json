@@ -1,0 +1,14 @@
+{
+  "name": "hydratag-revive",
+  "version": "0.1.0",
+  "description": "Checkpoint data converter for a workflow engine",
+  "type": "module",
+  "private": true,
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

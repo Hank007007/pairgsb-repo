@@ -1,0 +1,8 @@
+{
+  "formatVersion": 2,
+  "limits": {
+    "maxNodes": 50000,
+    "maxDepth": 32,
+    "maxBytes": 4194304
+  }
+}

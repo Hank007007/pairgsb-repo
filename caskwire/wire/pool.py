@@ -19,6 +19,9 @@ class RedisConnection:
     def read_reply(self):
         return self.reader.read_reply()
 
+    def is_usable(self):
+        return not self.reader.broken
+
     def close(self):
         try:
             self.sock.close()
@@ -50,7 +53,9 @@ class ConnectionPool:
 
     def release(self, connection):
         with self._lock:
-            if len(self._idle) < self.max_size:
+            is_usable = getattr(connection, "is_usable", None)
+            usable = is_usable is None or is_usable()
+            if usable and len(self._idle) < self.max_size:
                 self._idle.append(connection)
                 return
         connection.close()

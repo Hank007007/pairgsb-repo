@@ -26,4 +26,14 @@ def escape_glob(text):
 
 def Qualify(tenant, key):
     """Return the fully qualified key for ``key`` inside ``tenant``."""
+    if not validate_tenant(tenant):
+        raise ValueError("invalid tenant")
     return f"{tenant}:{key}"
+
+
+def qualify_pattern(tenant, pattern):
+    """Constrain a caller pattern to ``tenant`` and escape its glob data."""
+    if not validate_tenant(tenant):
+        raise ValueError("invalid tenant")
+    escaped = "*" if pattern == "*" else escape_glob(pattern)
+    return f"{tenant}:{escaped}"

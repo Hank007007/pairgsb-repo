@@ -1,7 +1,7 @@
 """Server-side counter scripts and the helper that invokes them."""
 
 from . import keyspace
-from .wire import reader
+from .wire import encode, reader
 
 SCRIPTS = {
     # Increment a counter and refresh its TTL.
@@ -21,6 +21,10 @@ SCRIPTS = {
 class ScriptError(Exception):
     """A scripted operation could not be completed."""
 
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
 
 class ScriptRunner:
     """Runs the fixed server-side scripts against the shared store."""
@@ -28,13 +32,23 @@ class ScriptRunner:
     def __init__(self, pool):
         self.pool = pool
 
-    def _send_inline(self, text):
+    def _roundtrip(self, *args):
+        payload = encode.encode_command(*args)
         connection = self.pool.acquire()
+        complete = False
         try:
-            connection.send(text.encode("utf-8") + b"\r\n")
+            connection.send(payload)
             reply = connection.read_reply()
+            complete = True
+        except reader.ProtocolError:
+            connection.close()
+            raise
+        except OSError:
+            connection.close()
+            raise
         finally:
-            self.pool.release(connection)
+            if complete:
+                self.pool.release(connection)
 
         if isinstance(reply, reader.ServerError):
             raise ScriptError(reply.code)
@@ -45,7 +59,9 @@ class ScriptRunner:
         try:
             script = SCRIPTS[script_name]
         except KeyError:
-            raise ScriptError("unknown script") from None
+            raise ScriptError("UNKNOWN_SCRIPT") from None
 
-        command = "EVAL %s 1 %s %s" % (script, key, " ".join(args))
-        return self._send_inline(command)
+        if not keyspace.validate_tenant(tenant):
+            raise ScriptError("INVALID_TENANT")
+        qualified = keyspace.Qualify(tenant, key)
+        return self._roundtrip("EVAL", script, 1, qualified, *args)

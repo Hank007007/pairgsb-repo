@@ -18,22 +18,14 @@ def encode_bulk(value):
 
 
 def encode_command(*args):
-    """Encode a command for transmission to the server.
-
-    Values that contain a space are framed as a RESP array; everything else
-    is joined into a single request line.
-    """
+    """Encode exactly one command for transmission to the server."""
     if not args:
         raise ValueError("encode_command() requires at least one argument")
 
     values = [_as_bytes(arg) for arg in args]
-
-    if any(b" " in value for value in values):
-        chunks = [b"*" + str(len(values)).encode("ascii") + CRLF]
-        for value in values:
-            chunks.append(b"$" + str(len(value)).encode("ascii") + CRLF)
-            chunks.append(value)
-            chunks.append(CRLF)
-        return b"".join(chunks)
-
-    return b" ".join(values) + CRLF
+    chunks = [b"*" + str(len(values)).encode("ascii") + CRLF]
+    for value in values:
+        chunks.append(b"$" + str(len(value)).encode("ascii") + CRLF)
+        chunks.append(value)
+        chunks.append(CRLF)
+    return b"".join(chunks)

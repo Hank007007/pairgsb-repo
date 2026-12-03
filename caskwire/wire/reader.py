@@ -9,6 +9,8 @@ MAX_ARRAY_LENGTH = 1024 * 1024
 class ProtocolError(Exception):
     """The byte stream does not conform to the reply grammar."""
 
+    code = "PROTOCOL"
+
 
 class ServerError:
     """An error reply returned by the server."""
@@ -35,6 +37,12 @@ class ReplyReader:
     def __init__(self, sock):
         self._sock = sock
         self._buffer = b""
+        self._broken = False
+
+    @property
+    def broken(self):
+        """True once the stream has produced a protocol failure."""
+        return self._broken
 
     # -- byte plumbing ---------------------------------------------------
 
@@ -95,6 +103,14 @@ class ReplyReader:
         return [self.read_reply() for _ in range(length)]
 
     def read_reply(self):
+        """Read one complete reply, invalidating the reader on failure."""
+        try:
+            return self._read_reply()
+        except ProtocolError:
+            self._broken = True
+            raise
+
+    def _read_reply(self):
         line = self._read_line()
         if not line:
             raise ProtocolError("empty reply line")

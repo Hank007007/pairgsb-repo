@@ -1,0 +1,24 @@
+# Build output
+/mintmount
+/mintmount.exe
+/cmd/mintmount/mintmount
+/cmd/mintmount/mintmount.exe
+
+# Go test and build caches
+*.test
+*.out
+coverage.txt
+coverage.html
+
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local state
+/tmp/
+
+# Agent scaffolding left in the working tree
+.build.prompt.txt

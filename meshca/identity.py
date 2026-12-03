@@ -32,25 +32,66 @@ class ResolvedIdentity:
 
 def resolve_identity(
     entry: RegistrationEntry,
-    spiffe_id: str,
-    requested_dns_names=(),
+    spiffe_id: str | None,
+    requested_dns_names=None,
 ) -> ResolvedIdentity:
     """Compute the identity to issue for ``entry``.
 
-    ``spiffe_id`` is the identifier the workload asked for.
-    ``requested_dns_names`` is the list of DNS names the workload asked to
-    appear in the certificate.  With neither argument the entry's own identity
-    and primary DNS name are used.
+    The workload never chooses its own identity (docs/registration.md 4):
+    the signed SPIFFE ID is always the entry's.  A requested ``spiffe_id``
+    is only accepted when its trust domain and exact path match the entry;
+    partial, sibling, deeper or percent-encoded variants are rejected.
+
+    DNS names are a closed allow-list (docs/registration.md 5).  Every
+    requested name must be on the entry's list (exact, case-insensitive
+    ASCII match); the certificate still carries the full deduplicated
+    allow-list, never the raw request.
     """
 
-    identity = parse_spiffe_id(spiffe_id or entry.spiffe_id)
-    names = tuple(requested_dns_names) or entry.dns_names[:1]
+    identity = parse_spiffe_id(entry.spiffe_id, error_code="invalid_entry")
+    if spiffe_id is not None:
+        requested = parse_spiffe_id(spiffe_id)
+        if requested.trust_domain != identity.trust_domain or requested.path != identity.path:
+            raise RegistrationError(
+                f"requested SPIFFE ID {spiffe_id!r} is not authorised by entry "
+                f"{entry.entry_id!r} ({entry.spiffe_id!r})",
+                code="untrusted_identity",
+            )
+
+    allow_list = _deduplicate_dns(entry.dns_names)
+    if requested_dns_names:
+        allowed = {name.lower() for name in allow_list}
+        for name in requested_dns_names:
+            if not isinstance(name, str) or not name or name != name.strip():
+                raise RegistrationError(
+                    f"malformed requested DNS name: {name!r}",
+                    code="dns_name_not_allowed",
+                )
+            if name.lower() not in allowed:
+                raise RegistrationError(
+                    f"DNS name {name!r} is not authorised by entry {entry.entry_id!r}",
+                    code="dns_name_not_allowed",
+                )
+
     return ResolvedIdentity(
         spiffe_id=str(identity),
         trust_domain=identity.trust_domain,
-        dns_names=names,
+        dns_names=allow_list,
         entry=entry,
     )
+
+
+def _deduplicate_dns(names) -> tuple[str, ...]:
+    """Return ``names`` with case-insensitive duplicates removed, order kept."""
+
+    seen: set[str] = set()
+    unique: list[str] = []
+    for name in names:
+        key = name.lower()
+        if key not in seen:
+            seen.add(key)
+            unique.append(name)
+    return tuple(unique)
 
 
 def entry_trust_domain(entry: RegistrationEntry) -> str:

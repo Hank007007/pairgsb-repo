@@ -89,6 +89,13 @@ def validate_csr(
         )
 
     requested_extensions = tuple(csr.extensions)
+    if requested_extensions:
+        oids = ", ".join(ext.oid.dotted_string for ext in requested_extensions)
+        raise CSRValidationError(
+            f"CSR carries {len(requested_extensions)} unauthorised extension(s): {oids}; "
+            "the signer alone decides certificate contents",
+            code="csr_unrequested_extension",
+        )
     return CSRRequest(
         csr=csr,
         public_key=public_key,

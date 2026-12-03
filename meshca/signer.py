@@ -43,6 +43,11 @@ class Signer:
         self._private_key = private_key
         self._certificate = certificate
         self._config = config
+        if config.max_ttl > MAX_SVID_TTL:
+            raise IssuanceError(
+                f"configured max TTL {config.max_ttl} exceeds the ceiling {MAX_SVID_TTL}",
+                code="ttl_out_of_range",
+            )
 
     # -- properties ------------------------------------------------------
     @property
@@ -85,7 +90,7 @@ class Signer:
         *,
         spiffe_id: str,
         dns_names=(),
-        ttl: _dt.timedelta | None = None,
+        ttl: _dt.timedelta,
         now: _dt.datetime | None = None,
     ) -> x509.Certificate:
         """Build and sign one SVID.
@@ -96,10 +101,9 @@ class Signer:
         """
 
         issued_at = now or _dt.datetime.now(_dt.timezone.utc)
-        lifetime = self._config.default_ttl
-        if lifetime > self._config.max_ttl:
+        if ttl > self._config.max_ttl:
             raise IssuanceError(
-                f"TTL {lifetime} exceeds the ceiling {self._config.max_ttl}",
+                f"TTL {ttl} exceeds the ceiling {self._config.max_ttl}",
                 code="ttl_out_of_range",
             )
 
@@ -107,7 +111,7 @@ class Signer:
             [x509.NameAttribute(NameOID.COMMON_NAME, str(spiffe_id))]
         )
 
-        san_entries = [x509.DNSName(str(spiffe_id))]
+        san_entries = [x509.UniformResourceIdentifier(str(spiffe_id))]
         for name in dns_names:
             san_entries.append(x509.DNSName(name))
 
@@ -118,7 +122,7 @@ class Signer:
             .public_key(csr.public_key())
             .serial_number(x509.random_serial_number())
             .not_valid_before(issued_at - _dt.timedelta(minutes=1))
-            .not_valid_after(issued_at + lifetime)
+            .not_valid_after(issued_at + ttl)
             .add_extension(
                 x509.KeyUsage(
                     digital_signature=True,
@@ -134,7 +138,9 @@ class Signer:
                 critical=True,
             )
             .add_extension(
-                x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]),
+                x509.ExtendedKeyUsage(
+                    [ExtendedKeyUsageOID.SERVER_AUTH, ExtendedKeyUsageOID.CLIENT_AUTH]
+                ),
                 critical=False,
             )
             .add_extension(

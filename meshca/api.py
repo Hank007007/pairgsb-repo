@@ -83,27 +83,26 @@ class MeshCA:
             allowed_key_types=self._signer.allowed_key_types,
         )
 
-        spiffe_id = request.spiffe_id or entry.spiffe_id
-        dns_names = tuple(request.dns_names)
-
         resolved = identity_module.resolve_identity(
-            entry, spiffe_id, requested_dns_names=dns_names
+            entry,
+            request.spiffe_id,
+            requested_dns_names=tuple(request.dns_names),
         )
 
         ttl = effective_ttl(entry.ttl_seconds, request.ttl_seconds)
 
         certificate = self._signer.build_certificate(
             csr_request.csr,
-            spiffe_id=spiffe_id,
-            dns_names=dns_names,
+            spiffe_id=resolved.spiffe_id,
+            dns_names=resolved.dns_names,
             ttl=ttl,
             now=self._clock(),
         )
         return IssuedSVID(
             certificate=certificate,
             chain=(self._signer.certificate,),
-            spiffe_id=str(resolved.spiffe_id),
-            dns_names=tuple(resolved.dns_names),
+            spiffe_id=resolved.spiffe_id,
+            dns_names=resolved.dns_names,
             ttl=ttl,
             entry_id=entry.entry_id,
         )

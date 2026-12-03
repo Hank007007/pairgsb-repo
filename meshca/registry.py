@@ -38,14 +38,16 @@ def _matching_entries(
 ) -> list[RegistrationEntry]:
     """The enabled entries that apply to ``attested``.
 
-    An entry applies when its selector set intersects the attested set.
+    An entry's selectors are a conjunction (docs/registration.md 2.3):
+    it applies only when *every* selector it declares is in the attested
+    set.  Extra attested selectors do not prevent a match.
     """
 
     found: list[RegistrationEntry] = []
     for entry in registry.enabled_entries():
         if trust_domain is not None and _trust_domain_of(entry) != trust_domain.lower():
             continue
-        if _normalise(entry.selectors) & attested:
+        if _normalise(entry.selectors) <= attested:
             found.append(entry)
     return found
 
@@ -53,9 +55,24 @@ def _matching_entries(
 def _select(
     candidates: list[RegistrationEntry],
 ) -> RegistrationEntry:
-    """Pick the entry to use among the candidates."""
+    """Pick the entry to use among the candidates.
 
-    return candidates[0]
+    Specificity is the number of selectors an entry declares
+    (docs/registration.md 3.1).  A unique most-specific candidate wins;
+    a tie means the request is ambiguous and is rejected rather than
+    broken by insertion order or ``entry_id``.
+    """
+
+    highest = max(len(entry.selectors) for entry in candidates)
+    winners = [entry for entry in candidates if len(entry.selectors) == highest]
+    if len(winners) == 1:
+        return winners[0]
+    ids = sorted(entry.entry_id for entry in winners)
+    raise RegistrationError(
+        f"{len(winners)} entries ({', '.join(ids)}) match with equal specificity; "
+        "refusing to choose one",
+        code="ambiguous_match",
+    )
 
 
 def match(

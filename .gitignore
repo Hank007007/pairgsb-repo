@@ -1,0 +1,23 @@
+# Build output
+/gateway
+/gateway.exe
+/dollarveil
+/dollarveil.exe
+bin/
+dist/
+
+# Go workspace and test artifacts
+*.test
+*.out
+coverage.*
+*.prof
+
+# Environment and editor files
+.env
+.env.*
+.idea/
+.vscode/
+*.swp
+.DS_Store
+.scratch-*
+.build.prompt.txt

@@ -1,0 +1,27 @@
+# Build and test artifacts
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+
+# Coverage and profiling
+coverage.*
+*.prof
+*.cover
+
+# Go workspace metadata
+go.work
+go.work.sum
+
+# Local runtime data
+/data/
+*.log
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+
+# Session scaffolding
+.build.prompt.txt

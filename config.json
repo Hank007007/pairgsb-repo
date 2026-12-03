@@ -1,0 +1,9 @@
+{
+  "listen": ":8080",
+  "blob_root": "data/blobs",
+  "meta_root": "data/meta",
+  "tenants": {
+    "acme": { "parts": 8, "part_size": 1048576, "total": 4194304 },
+    "globex": { "part_size": 524288 }
+  }
+}

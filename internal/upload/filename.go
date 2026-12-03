@@ -6,8 +6,20 @@ import "strings"
 // as one component of a storage key. It preserves Unicode and replaces path
 // separators.
 func Sanitize(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		switch r {
+		case '"', '<', '>', ':', '|', '?', '*':
+			return '_'
+		}
+		return r
+	}, name)
 	name = strings.ReplaceAll(name, "/", "_")
 	name = strings.ReplaceAll(name, "\\", "_")
+	name = strings.TrimSpace(name)
+	name = strings.TrimLeft(name, ".")
 	return name
 }
 

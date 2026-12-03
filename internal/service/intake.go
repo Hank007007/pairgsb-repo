@@ -46,7 +46,11 @@ func (in *Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resolved := in.Limits.For(tenant)
-	_ = resolved
+	reader.SetLimits(multipart.Limits{
+		MaxParts:    resolved.MaxParts,
+		MaxPartSize: resolved.MaxPartSize,
+		MaxTotal:    resolved.MaxTotal,
+	})
 
 	stored := 0
 	for {
@@ -67,6 +71,15 @@ func (in *Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		key, size, digest, err := in.Blobs.Put(tenant, name, part)
 		if err != nil {
+			if isQuotaError(err) {
+				http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "storage failure", http.StatusInternalServerError)
+			return
+		}
+		contentType, err := sniffContentType(in.Blobs, tenant, key)
+		if err != nil {
 			http.Error(w, "storage failure", http.StatusInternalServerError)
 			return
 		}
@@ -76,7 +89,7 @@ func (in *Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Name:        name,
 			Size:        size,
 			Digest:      digest,
-			ContentType: part.ContentType,
+			ContentType: contentType,
 		}
 		if err := in.Meta.Write(rec); err != nil {
 			http.Error(w, "metadata failure", http.StatusInternalServerError)
@@ -88,11 +101,51 @@ func (in *Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "{\"stored\":%d}\n", stored)
 }
 
+func isQuotaError(err error) bool {
+	return errors.Is(err, multipart.ErrTooManyParts) ||
+		errors.Is(err, multipart.ErrPartTooLarge) ||
+		errors.Is(err, multipart.ErrTotalTooLarge)
+}
+
+// sniffAllowList is the set of content types that may be stored and served
+// on download; anything else is stored as application/octet-stream.
+var sniffAllowList = map[string]bool{
+	"text/plain":               true,
+	"image/png":                true,
+	"image/jpeg":               true,
+	"image/gif":                true,
+	"application/pdf":          true,
+	"application/zip":          true,
+	"application/octet-stream": true,
+}
+
+// sniffContentType determines the stored type of a blob from its bytes. The
+// client-supplied part Content-Type is a hint only and is not used here.
+func sniffContentType(blobs *store.Blobs, tenant, key string) (string, error) {
+	f, err := blobs.Open(tenant, key)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	buf := make([]byte, 512)
+	n, err := f.Read(buf)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	base, _, err := mime.ParseMediaType(http.DetectContentType(buf[:n]))
+	if err != nil {
+		return "application/octet-stream", nil
+	}
+	if sniffAllowList[base] {
+		return base, nil
+	}
+	return "application/octet-stream", nil
+}
+
 func mapError(err error) string {
 	switch {
-	case errors.Is(err, multipart.ErrTooManyParts),
-		errors.Is(err, multipart.ErrPartTooLarge),
-		errors.Is(err, multipart.ErrTotalTooLarge):
+	case isQuotaError(err),
+		errors.Is(err, multipart.ErrUnsupportedCharset):
 		return err.Error()
 	default:
 		return "malformed upload"
@@ -101,10 +154,10 @@ func mapError(err error) string {
 
 func statusFor(err error) int {
 	switch {
-	case errors.Is(err, multipart.ErrTooManyParts),
-		errors.Is(err, multipart.ErrPartTooLarge),
-		errors.Is(err, multipart.ErrTotalTooLarge):
+	case isQuotaError(err):
 		return http.StatusRequestEntityTooLarge
+	case errors.Is(err, multipart.ErrUnsupportedCharset):
+		return http.StatusUnsupportedMediaType
 	default:
 		return http.StatusBadRequest
 	}

@@ -6,16 +6,18 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"net/url"
 	"strings"
 )
 
 // Errors reported by the reader.
 var (
-	ErrMalformedBody  = errors.New("multipart: malformed body")
-	ErrTooManyParts   = errors.New("multipart: too many parts")
-	ErrPartTooLarge   = errors.New("multipart: part too large")
-	ErrTotalTooLarge  = errors.New("multipart: total upload size too large")
-	ErrBoundaryNeeded = errors.New("multipart: boundary is required")
+	ErrMalformedBody      = errors.New("multipart: malformed body")
+	ErrTooManyParts       = errors.New("multipart: too many parts")
+	ErrPartTooLarge       = errors.New("multipart: part too large")
+	ErrTotalTooLarge      = errors.New("multipart: total upload size too large")
+	ErrBoundaryNeeded     = errors.New("multipart: boundary is required")
+	ErrUnsupportedCharset = errors.New("multipart: unsupported filename charset")
 )
 
 const headerBlockLimit = 64 << 10
@@ -300,8 +302,12 @@ func (r *Reader) NextPart() (*Part, error) {
 		return nil, err
 	}
 	filename := params["filename"]
-	if filename == "" {
-		filename = params["filename*"]
+	if ext, ok := params["filename*"]; ok {
+		decoded, err := decodeExtendedForm(ext)
+		if err != nil {
+			return nil, err
+		}
+		filename = decoded
 	}
 	part := &Part{
 		Name:        params["name"],
@@ -316,6 +322,30 @@ func (r *Reader) NextPart() (*Part, error) {
 	}
 	r.cur = part
 	return part, nil
+}
+
+// decodeExtendedForm decodes an RFC 2231 extended parameter value of the
+// form charset'language'percent-encoded-value.
+func decodeExtendedForm(raw string) (string, error) {
+	first := strings.IndexByte(raw, '\'')
+	if first < 0 {
+		return "", ErrMalformedBody
+	}
+	rest := raw[first+1:]
+	second := strings.IndexByte(rest, '\'')
+	if second < 0 {
+		return "", ErrMalformedBody
+	}
+	charset := raw[:first]
+	value := rest[second+1:]
+	if !strings.EqualFold(charset, "utf-8") && !strings.EqualFold(charset, "us-ascii") {
+		return "", ErrUnsupportedCharset
+	}
+	decoded, err := url.PathUnescape(value)
+	if err != nil {
+		return "", ErrMalformedBody
+	}
+	return decoded, nil
 }
 
 // bodyReader decodes the framed bytes of one part.
@@ -363,15 +393,15 @@ func (b *bodyReader) fill() {
 	if n > 0 {
 		b.tail = append(b.tail, b.r.scratch[:n]...)
 	}
-	if idx := bytes.Index(b.tail, b.r.marker); idx >= 0 {
+	if idx := b.r.findDelimiter(b.tail); idx >= 0 {
 		data := b.tail[:idx]
-		if idx >= 2 && b.tail[idx-2] == '\r' && b.tail[idx-1] == '\n' {
-			data = b.tail[:idx-2]
-		}
+		after := b.tail[idx+2+len(b.r.marker):]
 		b.buf = append(b.buf, data...)
-		rest := b.tail[idx+len(b.r.marker):]
 		b.tail = nil
-		b.r.consumeDelimiter(rest)
+		if after[0] == '-' {
+			b.r.closing = true
+		}
+		b.r.pending = append([]byte(nil), after[2:]...)
 		b.done = true
 		return
 	}
@@ -387,10 +417,7 @@ func (b *bodyReader) fill() {
 		b.err = ErrMalformedBody
 		return
 	}
-	keep := len(b.r.marker) - 1
-	if keep < 0 {
-		keep = 0
-	}
+	keep := len(b.r.marker) + 3
 	if len(b.tail) > keep {
 		cut := len(b.tail) - keep
 		b.buf = append(b.buf, b.tail[:cut]...)
@@ -398,30 +425,32 @@ func (b *bodyReader) fill() {
 	}
 }
 
-// consumeDelimiter reads the remainder of the delimiter line. Bytes after
-// the line are kept for the next part's headers.
-func (r *Reader) consumeDelimiter(rest []byte) {
-	line := rest
+// findDelimiter locates the next delimiter line in buf: CRLF + "--" +
+// boundary, followed by either CRLF (another part) or "--" (the closing
+// delimiter). It returns the index of the CR that opens the delimiter, or
+// -1 when buf contains no complete delimiter. A boundary token that is
+// merely a prefix of a longer token, or that is not preceded by CRLF, is
+// ordinary part data.
+func (r *Reader) findDelimiter(buf []byte) int {
+	from := 0
 	for {
-		if i := bytes.Index(line, []byte("\r\n")); i >= 0 {
-			suffix := string(line[:i])
-			r.pending = append([]byte(nil), line[i+2:]...)
-			if suffix == "--" {
-				r.closing = true
-			}
-			return
+		i := bytes.Index(buf[from:], r.marker)
+		if i < 0 {
+			return -1
 		}
-		chunk := make([]byte, 4096)
-		n, err := r.src.Read(chunk)
-		if n > 0 {
-			line = append(line, chunk[:n]...)
+		idx := from + i
+		if idx < 2 || buf[idx-2] != '\r' || buf[idx-1] != '\n' {
+			from = idx + 1
+			continue
 		}
-		if err != nil {
-			r.pending = nil
-			if err == io.EOF {
-				r.closing = true
-			}
-			return
+		after := idx + len(r.marker)
+		if len(buf)-after < 2 {
+			return -1
 		}
+		if (buf[after] == '\r' && buf[after+1] == '\n') ||
+			(buf[after] == '-' && buf[after+1] == '-') {
+			return idx - 2
+		}
+		from = idx + 1
 	}
 }

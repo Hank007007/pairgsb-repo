@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"mime"
 	"net/http"
 
 	"boundarylatch/internal/store"
@@ -40,8 +41,13 @@ func (d *Download) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	w.Header().Set("Content-Type", rec.ContentType)
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+rec.Name+"\"")
+	contentType := rec.ContentType
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition",
+		mime.FormatMediaType("attachment", map[string]string{"filename": rec.Name}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, rec.Name, rec.ModTime, f)
 }

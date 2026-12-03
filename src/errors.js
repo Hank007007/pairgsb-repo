@@ -5,7 +5,7 @@ export class BindError extends Error {
     super(detail ?? code);
     this.name = "BindError";
     this.code = code;
-    this.path = path;
+    this.path = path ?? "";
     this.detail = detail;
   }
 }
@@ -19,11 +19,14 @@ export function isBindError(err) {
 }
 
 /**
- * Projects a thrown value into the public response body.
+ * Projects a thrown failure into the public response body. The binding
+ * contract (docs/api-schema.md §7.2) allows exactly `{ code, path }`; the
+ * internal message/detail is never projected, so submitted values can never
+ * be echoed in a response (§7.3).
  */
 export function toResponse(err) {
   if (isBindError(err)) {
-    return { code: err.code, path: err.path, message: err.message };
+    return { code: err.code, path: err.path || "" };
   }
-  return { code: ERROR_CODE, path: "", message: String(err && err.message ? err.message : err) };
+  return { code: ERROR_CODE, path: "" };
 }

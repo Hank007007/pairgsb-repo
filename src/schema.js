@@ -3,7 +3,8 @@
  *
  * A route declares the fields it accepts as dotted paths with a type and an
  * optional default. The handler receives a single `ctx` object whose `params`
- * property holds the bound request parameters.
+ * property holds the bound request parameters. This module is data: it holds
+ * no request logic.
  */
 
 function echo(ctx) {
@@ -84,6 +85,12 @@ function compile(fields) {
   return root;
 }
 
+/**
+ * Builds a fresh defaults tree for one request. Mutable default values (for
+ * example the `[]` default of `user.tags`) are copied so the route definition
+ * and its literal defaults are never shared with or mutated by a request
+ * (docs/api-schema.md §5.3).
+ */
 export function buildDefaults(fields) {
   const out = {};
   for (const field of fields) {
@@ -92,12 +99,20 @@ export function buildDefaults(fields) {
     let node = out;
     for (let i = 0; i < parts.length - 1; i += 1) {
       const name = parts[i];
-      if (typeof node[name] !== "object" || node[name] === null || Array.isArray(node[name])) {
+      if (
+        typeof node[name] !== "object" ||
+        node[name] === null ||
+        Array.isArray(node[name])
+      ) {
         node[name] = {};
       }
       node = node[name];
     }
-    node[parts[parts.length - 1]] = field.default;
+    const defaultValue = field.default;
+    node[parts[parts.length - 1]] =
+      defaultValue !== null && typeof defaultValue === "object"
+        ? structuredClone(defaultValue)
+        : defaultValue;
   }
   return out;
 }

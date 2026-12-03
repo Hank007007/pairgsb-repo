@@ -99,12 +99,18 @@ type Gateway struct {
 
 // Handle processes one query for a tenant.
 func (g *Gateway) Handle(tenant, collection string, raw []byte) (string, error) {
+	if err := validateScopeName("tenant", tenant); err != nil {
+		return "", err
+	}
+	if err := validateScopeName("collection", collection); err != nil {
+		return "", err
+	}
 	f, err := filter.DecodeFilter(raw)
 	if err != nil {
 		return "", err
 	}
 	canonical := filter.Canonical(f)
-	key := cache.Key(collection, canonical)
+	key := cache.TenantKey(tenant, collection, canonical)
 
 	if compiled, ok := g.Cache.Get(key); ok {
 		if err := g.Audit.Write(tenant, collection, canonical); err != nil {
@@ -117,9 +123,30 @@ func (g *Gateway) Handle(tenant, collection string, raw []byte) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	g.Cache.Put(key, compiled)
 	if err := g.Audit.Write(tenant, collection, canonical); err != nil {
 		return "", err
 	}
+	g.Cache.Put(key, compiled)
 	return compiled, nil
+}
+
+// validateScopeName enforces the restricted alphabet for tenant ids and
+// collection names (docs/ops.md §7.3). These fields are written verbatim to
+// audit lines and used as cache key material, so whitespace or separator
+// characters must never reach either sink.
+func validateScopeName(field, value string) error {
+	if value == "" {
+		return fmt.Errorf("%s id must not be empty", field)
+	}
+	for _, r := range value {
+		switch {
+		case r >= 'A' && r <= 'Z':
+		case r >= 'a' && r <= 'z':
+		case r >= '0' && r <= '9':
+		case r == '.', r == '_', r == '-':
+		default:
+			return fmt.Errorf("%s id %q contains characters outside the allowed alphabet A-Za-z0-9._-", field, value)
+		}
+	}
+	return nil
 }

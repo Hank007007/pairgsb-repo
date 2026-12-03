@@ -14,13 +14,15 @@ type Driver interface {
 }
 
 // Compile validates f against the tenant policy and asks the driver for a
-// query. Compilation results are intended to be cached per tenant.
+// query. Validation walks the exact tree handed to the driver — the same
+// representation must never be validated through a different (for example
+// canonical) tree (docs/query-filter.md §3.2). Compilation results are
+// intended to be cached per tenant.
 func Compile(d Driver, f *filter.Value, cfg filter.Policy) (string, error) {
 	if d == nil {
 		return "", fmt.Errorf("query: nil driver")
 	}
-	canonical := filter.Canonical(f)
-	if err := filter.Check(canonical, cfg); err != nil {
+	if err := filter.Check(f, cfg); err != nil {
 		return "", err
 	}
 	return d.Compile(f)

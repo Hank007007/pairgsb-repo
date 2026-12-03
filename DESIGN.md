@@ -75,9 +75,11 @@ real storage driver.
 
 ## Cache
 
-`internal/cache.Key` derives a cache key from the tenant, the collection, and
-the canonical digest. `cache.Store` is a mutex-guarded map of key to compiled
-query. Tenants never share entries.
+`internal/cache.TenantKey` derives a cache key from the tenant id, the
+collection name, and the canonical digest (the three inputs of ops.md §5.7);
+`internal/cache.Key` keeps the collection-scoped form of the same digest.
+`cache.Store` is a mutex-guarded map of key to compiled query. Tenants never
+share entries.
 
 ## Audit
 

@@ -6,35 +6,18 @@ import (
 	"strings"
 )
 
-// Canonical returns a normalized copy of v suitable for hashing and caching.
+// Canonical returns a normalized copy of v suitable for hashing, caching, and
+// auditing (docs/query-filter.md §4.1).
 //
-// Object key order is normalized: operator keys ("$..." at the start of an
-// object) sort before field names, and field names sort lexicographically
-// within each operator group. Metadata keys that the gateway does not
-// interpret are omitted.
+// Object members are ordered deterministically: operator keys ("$...") sort
+// before field names, and each group sorts lexicographically. Every operator
+// and field name is preserved — canonicalization is a presentation rewrite,
+// never a validation gate, so it must not drop keys it does not interpret.
+// Repeated keys keep their first occurrence (§1). A field predicate written
+// with an explicit scalar "$eq" is folded to its shorthand form at every
+// depth, including inside logical-operator arrays (§4.2).
 func Canonical(v *Value) *Value {
-	return canonicalNode(foldRootEq(v))
-}
-
-// foldRootEq rewrites {"field": {"$eq": x}} to {"field": x} for the members of
-// the root object.
-func foldRootEq(v *Value) *Value {
-	if v == nil || v.Kind != Object {
-		return v
-	}
-	out := &Value{Kind: Object, Members: make([]Member, len(v.Members))}
-	for i := range v.Members {
-		m := v.Members[i]
-		val := m.Value
-		if !strings.HasPrefix(m.Key, "$") && val != nil && val.Kind == Object &&
-			len(val.Members) == 1 && val.Members[0].Key == "$eq" &&
-			val.Members[0].Value != nil && val.Members[0].Value.Kind != Object &&
-			val.Members[0].Value.Kind != Array {
-			val = val.Members[0].Value
-		}
-		out.Members[i] = Member{Key: m.Key, Value: val}
-	}
-	return out
+	return canonicalNode(v)
 }
 
 func canonicalNode(v *Value) *Value {
@@ -48,14 +31,21 @@ func canonicalNode(v *Value) *Value {
 		seen := make(map[string]bool, len(v.Members))
 		for i := range v.Members {
 			m := v.Members[i]
-			if strings.HasPrefix(m.Key, "$") && !isKnownOperator(m.Key) {
-				continue
-			}
 			if seen[m.Key] {
 				continue
 			}
 			seen[m.Key] = true
-			members = append(members, Member{Key: m.Key, Value: canonicalNode(m.Value)})
+			var child *Value
+			if !strings.HasPrefix(m.Key, "$") {
+				if folded, ok := foldExplicitEq(m.Value); ok {
+					child = canonicalNode(folded)
+				} else {
+					child = canonicalNode(m.Value)
+				}
+			} else {
+				child = canonicalNode(m.Value)
+			}
+			members = append(members, Member{Key: m.Key, Value: child})
 		}
 		sort.SliceStable(members, func(i, j int) bool {
 			return memberLess(members[i].Key, members[j].Key)
@@ -74,6 +64,25 @@ func canonicalNode(v *Value) *Value {
 	}
 }
 
+// foldExplicitEq returns the shorthand value of a field predicate written as
+// {"$eq": scalar}. The rewrite is semantic equivalence per §4.2 and applies
+// at any depth; non-scalar $eq arguments keep their explicit operator form.
+func foldExplicitEq(fieldValue *Value) (*Value, bool) {
+	if fieldValue == nil || fieldValue.Kind != Object || len(fieldValue.Members) != 1 {
+		return nil, false
+	}
+	only := fieldValue.Members[0]
+	if only.Key != "$eq" || only.Value == nil {
+		return nil, false
+	}
+	switch only.Value.Kind {
+	case Null, Bool, Number, String:
+		return only.Value, true
+	default:
+		return nil, false
+	}
+}
+
 // memberLess orders operator keys ahead of field names, and otherwise sorts
 // lexicographically.
 func memberLess(a, b string) bool {
@@ -83,15 +92,6 @@ func memberLess(a, b string) bool {
 		return aOp
 	}
 	return a < b
-}
-
-func isKnownOperator(key string) bool {
-	switch key {
-	case "$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin",
-		"$exists", "$and", "$or", "$nor", "$not", "$regex":
-		return true
-	}
-	return false
 }
 
 // Format renders a canonical value back to compact JSON. It is used to build

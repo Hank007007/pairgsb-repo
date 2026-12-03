@@ -9,11 +9,23 @@ import (
 	"dollarveil/internal/filter"
 )
 
-// Key identifies the compiled form of a filter. Queries are cached by
-// collection name and the canonical digest of the filter.
+// Key identifies the compiled form of a filter within one collection scope.
+// Queries are keyed by collection name and the canonical digest of the
+// filter. Tenant-scoped callers must use TenantKey so entries never cross
+// tenants (docs/ops.md §5.1, §5.6, §5.7).
 func Key(collection string, canonical *filter.Value) string {
 	sum := sha256.Sum256([]byte(filter.Format(canonical)))
 	return collection + ":" + hex.EncodeToString(sum[:])
+}
+
+// TenantKey derives the cache key from exactly the three inputs required by
+// docs/ops.md §5.7: the tenant id, the collection name, and a digest of the
+// canonical filter form. The tenant id is part of the key material, so the
+// same collection and filter issued by two tenants never share an entry.
+// Tenant and collection names use the restricted alphabet
+// A-Za-z0-9._- (docs/ops.md §7.3), so the ":" separators are unambiguous.
+func TenantKey(tenant, collection string, canonical *filter.Value) string {
+	return tenant + ":" + Key(collection, canonical)
 }
 
 // Store is a small in-process cache of compiled queries.

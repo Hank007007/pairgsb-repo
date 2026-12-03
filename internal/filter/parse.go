@@ -8,6 +8,17 @@ import (
 	"unicode/utf8"
 )
 
+// Wire-format limits from docs/query-filter.md §2.1.
+const (
+	// MaxNestingDepth is the maximum number of nested containers, counting
+	// the root value as depth 1. A container at depth MaxNestingDepth+1 is
+	// rejected while parsing, before any tree walk.
+	MaxNestingDepth = 24
+	// MaxTotalObjectKeys is the maximum sum of member counts of every object
+	// in the document, at any depth, including objects inside logical arrays.
+	MaxTotalObjectKeys = 512
+)
+
 // SyntaxError reports malformed filter JSON.
 type SyntaxError struct {
 	Offset int
@@ -21,6 +32,8 @@ func (e *SyntaxError) Error() string {
 type scanner struct {
 	data []byte
 	pos  int
+	// keyCount is the total number of object members parsed so far.
+	keyCount int
 }
 
 func (s *scanner) skipSpace() {
@@ -44,23 +57,30 @@ func (s *scanner) errf(format string, args ...any) error {
 func DecodeFilter(data []byte) (*Value, error) {
 	s := &scanner{data: data}
 	s.skipSpace()
-	v, err := s.decodeValue()
+	v, err := s.decodeValue(1)
 	if err != nil {
 		return nil, err
+	}
+	s.skipSpace()
+	if s.pos < len(s.data) {
+		return nil, s.errf("unexpected trailing content after root value")
 	}
 	return v, nil
 }
 
-func (s *scanner) decodeValue() (*Value, error) {
+// decodeValue decodes one JSON value occupying nesting depth. The depth is the
+// depth the value would have as a container (the root is depth 1); scalar
+// values do not consume a depth limit slot.
+func (s *scanner) decodeValue(depth int) (*Value, error) {
 	s.skipSpace()
 	if s.pos >= len(s.data) {
 		return nil, s.errf("unexpected end of input")
 	}
 	switch c := s.data[s.pos]; {
 	case c == '{':
-		return s.decodeObject()
+		return s.decodeObject(depth)
 	case c == '[':
-		return s.decodeArray()
+		return s.decodeArray(depth)
 	case c == '"':
 		str, err := s.decodeString()
 		if err != nil {
@@ -97,7 +117,10 @@ func (s *scanner) expectLiteral(lit string) error {
 	return nil
 }
 
-func (s *scanner) decodeObject() (*Value, error) {
+func (s *scanner) decodeObject(depth int) (*Value, error) {
+	if depth > MaxNestingDepth {
+		return nil, s.errf("nesting depth exceeds limit of %d containers", MaxNestingDepth)
+	}
 	s.pos++ // '{'
 	v := &Value{Kind: Object}
 	s.skipSpace()
@@ -114,12 +137,22 @@ func (s *scanner) decodeObject() (*Value, error) {
 		if err != nil {
 			return nil, err
 		}
+		if strings.IndexByte(key, 0) >= 0 {
+			return nil, s.errf("object key contains a NUL byte (U+0000)")
+		}
+		if strings.HasPrefix(key, "$") && !IsOperatorName(key) {
+			return nil, s.errf("unknown operator key %q", key)
+		}
+		s.keyCount++
+		if s.keyCount > MaxTotalObjectKeys {
+			return nil, s.errf("total object key count exceeds limit of %d", MaxTotalObjectKeys)
+		}
 		s.skipSpace()
 		if s.pos >= len(s.data) || s.data[s.pos] != ':' {
 			return nil, s.errf("expected ':' after object key")
 		}
 		s.pos++
-		val, err := s.decodeValue()
+		val, err := s.decodeValue(depth + 1)
 		if err != nil {
 			return nil, err
 		}
@@ -140,7 +173,10 @@ func (s *scanner) decodeObject() (*Value, error) {
 	}
 }
 
-func (s *scanner) decodeArray() (*Value, error) {
+func (s *scanner) decodeArray(depth int) (*Value, error) {
+	if depth > MaxNestingDepth {
+		return nil, s.errf("nesting depth exceeds limit of %d containers", MaxNestingDepth)
+	}
 	s.pos++ // '['
 	v := &Value{Kind: Array}
 	s.skipSpace()
@@ -149,7 +185,7 @@ func (s *scanner) decodeArray() (*Value, error) {
 		return v, nil
 	}
 	for {
-		item, err := s.decodeValue()
+		item, err := s.decodeValue(depth + 1)
 		if err != nil {
 			return nil, err
 		}
@@ -253,17 +289,39 @@ func (s *scanner) decodeNumber() (*Value, error) {
 	if s.pos < len(s.data) && s.data[s.pos] == '-' {
 		s.pos++
 	}
-	for s.pos < len(s.data) {
-		c := s.data[s.pos]
-		if (c >= '0' && c <= '9') || c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-' {
+	if s.pos >= len(s.data) {
+		return nil, s.errf("invalid number")
+	}
+	if s.data[s.pos] == '0' {
+		s.pos++
+	} else if s.data[s.pos] >= '1' && s.data[s.pos] <= '9' {
+		for s.pos < len(s.data) && s.data[s.pos] >= '0' && s.data[s.pos] <= '9' {
 			s.pos++
-			continue
 		}
-		break
+	} else {
+		return nil, s.errf("invalid number")
+	}
+	if s.pos < len(s.data) && s.data[s.pos] == '.' {
+		s.pos++
+		if s.pos >= len(s.data) || s.data[s.pos] < '0' || s.data[s.pos] > '9' {
+			return nil, s.errf("invalid number: fraction must contain digits")
+		}
+		for s.pos < len(s.data) && s.data[s.pos] >= '0' && s.data[s.pos] <= '9' {
+			s.pos++
+		}
+	}
+	if s.pos < len(s.data) && (s.data[s.pos] == 'e' || s.data[s.pos] == 'E') {
+		s.pos++
+		if s.pos < len(s.data) && (s.data[s.pos] == '+' || s.data[s.pos] == '-') {
+			s.pos++
+		}
+		if s.pos >= len(s.data) || s.data[s.pos] < '0' || s.data[s.pos] > '9' {
+			return nil, s.errf("invalid number: exponent must contain digits")
+		}
+		for s.pos < len(s.data) && s.data[s.pos] >= '0' && s.data[s.pos] <= '9' {
+			s.pos++
+		}
 	}
 	lit := string(s.data[start:s.pos])
-	if _, err := strconv.ParseFloat(lit, 64); err != nil {
-		return nil, &SyntaxError{Offset: start, Msg: "invalid number"}
-	}
 	return &Value{Kind: Number, Num: lit}, nil
 }

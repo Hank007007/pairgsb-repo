@@ -1,0 +1,31 @@
+# build output
+/bin/
+/dist/
+tagloom
+tagloom.exe
+*.exe
+*.dll
+*.so
+*.a
+
+# test and profiling artifacts
+*.test
+*.out
+coverage.*
+*.prof
+*.pprof
+*.trace
+
+# editor and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# local scratch
+/tmp/
+/.cache/
+
+# local task prompt
+.build.prompt.txt

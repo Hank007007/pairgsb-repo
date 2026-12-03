@@ -1,0 +1,31 @@
+# Binaries produced by `go build` at the repository root.
+/leafctl
+/leafctl.exe
+/leafcustody
+/leafcustody.exe
+
+# Test and coverage artifacts.
+*.test
+*.test.exe
+*.out
+coverage.*
+coverage.html
+profile.cov
+
+# Go build cache and workspace files.
+/vendor/
+/go.work
+/go.work.sum
+
+# Local material written by cmd/leafctl.
+/material/
+
+# Local task scaffolding kept out of the repository.
+/.build.prompt.txt
+
+# Editor and OS noise.
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

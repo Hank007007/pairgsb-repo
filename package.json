@@ -1,0 +1,14 @@
+{
+  "name": "ctxbraid-render",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Server-side template rendering for the operations console",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

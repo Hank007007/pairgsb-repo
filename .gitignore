@@ -1,0 +1,12 @@
+node_modules/
+coverage/
+.nyc_output/
+dist/
+build/
+.cache/
+tmp/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.build.prompt.txt

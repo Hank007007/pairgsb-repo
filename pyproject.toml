@@ -1,0 +1,11 @@
+[project]
+name = "passreforge"
+version = "0.1.0"
+description = "Password hash parsing, verification and upgrade helpers for the authentication service"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

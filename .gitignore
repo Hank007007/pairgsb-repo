@@ -1,0 +1,34 @@
+# Build products
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/sockcustodyd
+/sockcustodyctl
+
+# Test and coverage artifacts
+*.test
+*.out
+coverage.html
+
+# Go build cache / workspace files
+.gocache/
+go.work
+go.work.sum
+
+# Local runtime state
+*.sock
+*.pid
+*.log
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Harness-provided scratch files
+*.prompt.txt

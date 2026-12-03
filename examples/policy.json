@@ -1,0 +1,49 @@
+{
+  "default": "deny",
+  "rules": [
+    {
+      "id": "storage-admins-read",
+      "action": "disk.read",
+      "allow": true,
+      "priority": 10,
+      "groups": [44]
+    },
+    {
+      "id": "storage-admins-write",
+      "action": "disk.write",
+      "allow": true,
+      "priority": 10,
+      "groups": [44]
+    },
+    {
+      "id": "packaging-tools",
+      "action": "package.install",
+      "allow": true,
+      "priority": 20,
+      "exe": "/usr/bin/apt-get"
+    },
+    {
+      "id": "packaging-tools-alt",
+      "action": "package.install",
+      "allow": true,
+      "priority": 20,
+      "exe": "/usr/bin/dnf"
+    },
+    {
+      "id": "usb-probe",
+      "action": "device.open",
+      "allow": true,
+      "priority": 10,
+      "exe": "/usr/bin/usbprobe",
+      "cgroup": "/system.slice/usb.service"
+    },
+    {
+      "id": "unit-control",
+      "action": "unit.restart",
+      "allow": true,
+      "priority": 20,
+      "exe": "/usr/bin/systemctl",
+      "cgroup": "/system.slice/ops.service"
+    }
+  ]
+}

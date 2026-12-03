@@ -1,0 +1,29 @@
+# Build artifacts
+/bin/
+/dist/
+/build/
+*.exe
+*.test
+*.out
+coverage.*
+*.coverprofile
+
+# Local runtime output
+/output/
+/tmp/
+/var/
+
+# Editor and OS files
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Local scratch
+.build.prompt.txt

@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "default": {
+    "tenant_column": null,
+    "restricted": false,
+    "cross_tenant_roles": []
+  },
+  "tables": {
+    "orders": {
+      "tenant_column": "tenant_id",
+      "restricted": false,
+      "cross_tenant_roles": ["admin", "support"]
+    },
+    "users": {
+      "tenant_column": "tenant_id",
+      "restricted": false,
+      "cross_tenant_roles": ["admin"]
+    },
+    "notes": {
+      "tenant_column": "org",
+      "restricted": false,
+      "cross_tenant_roles": []
+    },
+    "audit_log": {
+      "tenant_column": "tenant_id",
+      "restricted": true,
+      "cross_tenant_roles": ["admin"]
+    },
+    "settings": {
+      "tenant_column": null,
+      "restricted": false,
+      "cross_tenant_roles": []
+    }
+  }
+}

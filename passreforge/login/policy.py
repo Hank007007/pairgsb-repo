@@ -24,7 +24,14 @@ class Policy:
     minimum_iterations: int = MINIMUM_ITERATIONS
 
     def minimum_ok(self, params: dict[str, int]) -> bool:
-        """Return whether ``params`` meet the configured floor."""
+        """Return whether ``params`` meet the configured floor.
+
+        Scrypt maps use the ``ln``/``r``/``p`` floor in :attr:`minimum_params`.
+        A historical ``pbkdf2_sha256`` map carries ``iterations`` and is
+        checked against :attr:`minimum_iterations` (hash-policy.md 3.4).
+        """
+        if "iterations" in params:
+            return int(params["iterations"]) >= self.minimum_iterations
         for name, floor in self.minimum_params.items():
             if name not in params:
                 return False

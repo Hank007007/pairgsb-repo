@@ -9,12 +9,22 @@ from passreforge.login import policy as policy_mod
 
 
 def needs_rehash(parsed: Parsed, policy: policy_mod.Policy, keyring: Keyring) -> bool:
-    """Return whether the stored value should be replaced after a login."""
+    """Return whether the stored value should be replaced after a login.
+
+    Replacement is required exactly when one of the hash-policy.md 5.1
+    conditions holds: the parameters are below the floor (compared
+    numerically), the recorded pepper key id is not the current one, or the
+    value is not in the current layout. A value already produced with the
+    current parameters, current key id and current layout is stable across
+    successive logins.
+    """
     if parsed.algo != hashformat.CURRENT_ALGO:
         return True
     if not policy.minimum_ok(parsed.params):
         return True
-    return parsed.params != policy.target_params
+    if parsed.key_id != keyring.current:
+        return True
+    return False
 
 
 def upgrade(

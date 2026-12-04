@@ -23,6 +23,7 @@ class Parsed:
     params: dict[str, int]
     salt: bytes
     digest: bytes
+    key_id: str = ""
 
 
 def _b64encode(raw: bytes) -> str:
@@ -36,39 +37,85 @@ def _b64decode(text: str) -> bytes:
         raise ValueError("invalid base64 field") from exc
 
 
+def _parse_decimal(field: str, *, label: str) -> int:
+    """Parse a strict non-negative decimal integer field."""
+    if not field or any(char < "0" or char > "9" for char in field):
+        raise ValueError(f"{label} must be a decimal integer")
+    return int(field)
+
+
 def _parse_scrypt_params(field: str) -> dict[str, int]:
     parts = field.split(":")
     if len(parts) != 3:
         raise ValueError("scrypt parameters must be ln:r:p")
-    try:
-        ln, r, p = (int(part) for part in parts)
-    except ValueError as exc:
-        raise ValueError("scrypt parameters must be integers") from exc
+    ln = _parse_decimal(parts[0], label="ln")
+    r = _parse_decimal(parts[1], label="r")
+    p = _parse_decimal(parts[2], label="p")
     if ln < 0 or r < 1 or p < 1:
         raise ValueError("scrypt parameters out of range")
     return {"ln": ln, "r": r, "p": p}
 
 
-def parse_hash(value: str) -> Parsed:
-    """Parse a stored hash value into a :class:`Parsed`."""
-    if not isinstance(value, str):
-        raise ValueError("stored hash must be a string")
-    fields = value.split("$")
+def _parse_scrypt(fields: list[str]) -> Parsed:
     if len(fields) != 5:
         raise ValueError("unsupported stored hash layout")
-    algo = fields[0]
-    if algo != CURRENT_ALGO:
-        raise ValueError(f"unsupported algorithm {algo!r}")
     params = _parse_scrypt_params(fields[1])
     salt = _b64decode(fields[2])
     digest = _b64decode(fields[3])
-    return Parsed(algo=algo, params=params, salt=salt, digest=digest)
+    key_id = fields[4]
+    if not key_id:
+        raise ValueError("stored hash key id is missing")
+    return Parsed(
+        algo=CURRENT_ALGO, params=params, salt=salt, digest=digest, key_id=key_id
+    )
 
 
-def serialize(parsed: Parsed, key_id: str) -> str:
+def _parse_legacy(fields: list[str]) -> Parsed:
+    if len(fields) != 4:
+        raise ValueError("unsupported stored hash layout")
+    iterations = _parse_decimal(fields[1], label="iterations")
+    salt = _b64decode(fields[2])
+    digest_field = fields[3]
+    if digest_field.count(":") != 1:
+        raise ValueError("legacy digest field must be <key_id>:<digest>")
+    key_id, digest_text = digest_field.split(":")
+    if not key_id or not digest_text:
+        raise ValueError("legacy key id and digest must be non-empty")
+    digest = _b64decode(digest_text)
+    return Parsed(
+        algo=LEGACY_ALGO,
+        params={"iterations": iterations},
+        salt=salt,
+        digest=digest,
+        key_id=key_id,
+    )
+
+
+def parse_hash(value: str) -> Parsed:
+    """Parse a stored hash value into a :class:`Parsed`.
+
+    Both the current ``scrypt`` layout (five ``$``-separated fields) and the
+    historical ``pbkdf2_sha256`` layout (four fields, with the key id embedded
+    in the final ``<key_id>:<digest>`` field) are accepted. Any value that does
+    not conform to ``docs/hash-format.md`` raises :class:`ValueError`.
+    """
+    if not isinstance(value, str):
+        raise ValueError("stored hash must be a string")
+    fields = value.split("$")
+    algo = fields[0]
+    if algo == CURRENT_ALGO:
+        return _parse_scrypt(fields)
+    if algo == LEGACY_ALGO:
+        return _parse_legacy(fields)
+    raise ValueError(f"unsupported algorithm {algo!r}")
+
+
+def serialize(parsed: Parsed, key_id: str | None = None) -> str:
     """Render ``parsed`` as a current-layout stored value."""
     from passreforge.login import policy as policy_mod
 
+    if key_id is None:
+        key_id = parsed.key_id
     if not policy_mod.DEFAULT_POLICY.minimum_ok(parsed.params):
         raise ValueError("parameters are below the policy floor")
     if not key_id:
@@ -150,4 +197,11 @@ def make_hash(
     digest = derive(algo, params, salt, password, pepper)
     if algo != CURRENT_ALGO:
         raise ValueError(f"cannot serialize algorithm {algo!r}")
-    return serialize(Parsed(algo=algo, params=dict(params), salt=salt, digest=digest), key_id)
+    parsed = Parsed(
+        algo=algo,
+        params=dict(params),
+        salt=salt,
+        digest=digest,
+        key_id=key_id,
+    )
+    return serialize(parsed)

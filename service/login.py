@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from passreforge.hashfmt import format as hashformat
 from passreforge.hashfmt.pepper import Keyring
+from passreforge.login import migrate as login_migrate
 from passreforge.login import policy as policy_mod
 from passreforge.login.verify import Outcome, verify_password
 
@@ -80,12 +82,25 @@ class LoginService:
 
         result = verify_password(record.stored_hash, password, self.policy, self.keyring)
 
-        if result.ok:
-            self.store.set_failed_attempts(username, 0)
-            return LoginResponse(ok=True, status=200, reason="ok")
-
         if result.outcome is Outcome.MISMATCH:
             self.store.set_failed_attempts(username, record.failed_attempts + 1)
             return LoginResponse(ok=False, status=401, reason="invalid_credentials")
 
-        return LoginResponse(ok=False, status=500, reason="internal_error")
+        if not result.ok:
+            return LoginResponse(
+                ok=False, status=500, reason=result.outcome.value
+            )
+
+        self.store.set_failed_attempts(username, 0)
+
+        if result.needs_upgrade:
+            parsed = hashformat.parse_hash(record.stored_hash)
+            replacement = login_migrate.upgrade(
+                parsed, password, self.policy, self.keyring
+            )
+            self.store.save_hash(username, replacement)
+            return LoginResponse(
+                ok=True, status=200, reason="ok", upgraded=True
+            )
+
+        return LoginResponse(ok=True, status=200, reason="ok")

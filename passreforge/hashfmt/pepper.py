@@ -17,9 +17,17 @@ class Keyring:
     current: str = ""
 
     def get(self, version: str | None) -> bytes:
-        """Return the pepper secret for ``version``."""
+        """Return the pepper secret for ``version``.
+
+        Resolution is by exact key id, as required by ``hash-policy.md``
+        4.2: a named id that the keyring does not contain (and a missing id)
+        is a configuration error. The current key is never substituted for
+        an id recorded in a stored value.
+        """
         if version is None or version not in self.keys:
-            return self.keys[self.current]
+            raise PepperError(
+                f"pepper key id {version!r} is not available in the keyring"
+            )
         return self.keys[version]
 
     def add(self, version: str, secret: bytes, *, make_current: bool = False) -> None:

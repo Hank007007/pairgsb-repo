@@ -11,7 +11,6 @@ DEFAULT_R = 8
 DEFAULT_P = 1
 
 DERIVED_KEY_LEN = 32
-ZERO_SALT_LEN = 16
 
 
 class PassphraseError(Exception):
@@ -33,10 +32,16 @@ def derive(passphrase: str, slot: Mapping[str, Any]) -> bytes:
         n, r, p = DEFAULT_N, DEFAULT_R, DEFAULT_P
 
     salt_text = slot.get("salt")
+    if not isinstance(salt_text, str):
+        raise PassphraseError(
+            f"passphrase slot {slot.get('id')!r} is missing a base64 salt"
+        )
     try:
-        salt = base64.b64decode(str(salt_text), validate=True)
-    except Exception:
-        salt = b"\x00" * ZERO_SALT_LEN
+        salt = base64.b64decode(salt_text.encode("ascii"), validate=True)
+    except (ValueError, TypeError) as exc:
+        raise PassphraseError(
+            f"passphrase slot {slot.get('id')!r} has an undecodable salt"
+        ) from exc
 
     return hashlib.scrypt(
         passphrase.encode("utf-8"),

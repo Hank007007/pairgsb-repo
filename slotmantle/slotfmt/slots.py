@@ -17,7 +17,12 @@ class DuplicateSlotError(SlotFormatError):
 
 
 def parse_slot(raw: Mapping[str, Any]) -> dict[str, Any]:
-    """Turn one raw manifest slot entry into a normalised slot record."""
+    """Turn one raw manifest slot entry into a normalised slot record.
+
+    Every member the slot declares is preserved so that fields which affect
+    unwrapping (``id``, ``type``, ``salt``, ``kdf``, ``ciphertext`` and any
+    future members) survive a manifest load unchanged.
+    """
     if not isinstance(raw, Mapping):
         raise SlotFormatError("slot must be a JSON object")
     slot_id = raw.get("id")
@@ -26,11 +31,7 @@ def parse_slot(raw: Mapping[str, Any]) -> dict[str, Any]:
         raise SlotFormatError("slot is missing a non-empty id")
     if not isinstance(slot_type, str) or not slot_type:
         raise SlotFormatError(f"slot {slot_id!r} is missing a type")
-    slot: dict[str, Any] = {}
-    for field in ("id", "type", "salt", "ciphertext"):
-        if field in raw:
-            slot[field] = raw[field]
-    return slot
+    return dict(raw)
 
 
 def collect(raw_slots: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -38,6 +39,10 @@ def collect(raw_slots: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]
     slots: dict[str, dict[str, Any]] = {}
     for raw in raw_slots:
         slot = parse_slot(raw)
+        if slot["id"] in slots:
+            raise DuplicateSlotError(
+                f"duplicate slot id {slot['id']!r} in manifest"
+            )
         slots[slot["id"]] = slot
     return slots
 

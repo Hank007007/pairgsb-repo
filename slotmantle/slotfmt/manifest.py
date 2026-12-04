@@ -14,6 +14,8 @@ import json
 import os
 from typing import Any, Mapping
 
+from .slots import collect as collect_slots
+
 DIGEST_FIELD = "digest"
 DIGEST_PREFIX = "sha256:"
 
@@ -38,7 +40,9 @@ def digest_payload(manifest: Mapping[str, Any]) -> dict[str, Any]:
 def compute_digest(manifest: Mapping[str, Any]) -> str:
     """Compute the ``sha256:`` digest for *manifest*."""
     payload = digest_payload(manifest)
-    encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
     return DIGEST_PREFIX + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
@@ -78,6 +82,13 @@ def load(
             raise ManifestFormatError(f"manifest is not valid JSON: {exc}") from exc
     if not isinstance(manifest, dict):
         raise ManifestFormatError("manifest must be a JSON object")
+    raw_slots = manifest.get("slots")
+    if raw_slots is not None:
+        if not isinstance(raw_slots, list):
+            raise ManifestFormatError("manifest 'slots' must be an array")
+        # Parsing also enforces structural rules such as unique slot ids,
+        # which are hard errors regardless of the strict/digest setting.
+        collect_slots(raw_slots)
     if strict and not verify(manifest):
         raise ManifestIntegrityError(f"manifest digest mismatch: {path}")
     return manifest

@@ -1,0 +1,30 @@
+# Build output
+/bin/
+/dist/
+/gatepost
+/gatepost.exe
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test and coverage output
+*.test
+*.out
+coverage.*
+cover.html
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Local configuration and environment
+.env
+.env.*
+*.local
+tmp/
+.build.prompt.txt

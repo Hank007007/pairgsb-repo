@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "roles": {
+    "developer": {
+      "principal_templates": ["{user}", "team-{group}"],
+      "allowed_hosts": ["dev-*:22", "staging-*:2222"],
+      "max_ttl": "2h",
+      "allow_pty": true,
+      "source_cidrs": ["10.20.0.0/16", "192.168.10.0/24"]
+    },
+    "sre": {
+      "principal_templates": ["{user}", "ops-{group}"],
+      "allowed_hosts": ["prod-*:22", "bastion-*:22"],
+      "max_ttl": "30m",
+      "allow_pty": false,
+      "default_force_command": "/usr/local/bin/gatepost-readonly",
+      "source_cidrs": ["10.30.0.0/16"]
+    },
+    "auditor": {
+      "principal_templates": ["{user}", "audit-{group}"],
+      "allowed_hosts": ["audit-*:22"],
+      "max_ttl": "45m",
+      "allow_pty": false,
+      "default_force_command": "/usr/local/bin/gatepost-audit",
+      "source_cidrs": ["10.40.0.0/16"]
+    }
+  }
+}

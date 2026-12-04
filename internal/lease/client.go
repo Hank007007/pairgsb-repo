@@ -96,7 +96,10 @@ func (c *Client) lease(name string, r Response, now time.Time) Lease {
 		Renewable: r.Renewable,
 		ExpiresAt: now.Add(r.LeaseDuration),
 	}
-	l.NextRenewalAt = now.Add(c.nextRenew(r))
+	if r.Renewable {
+		// Each response carries its own cadence, anchored to when it arrived.
+		l.NextRenewalAt = now.Add(c.nextRenew(r))
+	}
 	return l
 }
 

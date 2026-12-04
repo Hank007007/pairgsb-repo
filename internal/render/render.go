@@ -24,7 +24,7 @@ type Target struct {
 
 // Render expands tpl against values and returns the file contents.
 func Render(tpl string, values map[string]string) ([]byte, error) {
-	t, err := template.New("output").Parse(tpl)
+	t, err := template.New("output").Option("missingkey=error").Parse(tpl)
 	if err != nil {
 		return nil, fmt.Errorf("parse template: %w", err)
 	}
@@ -51,18 +51,29 @@ func (i *Installer) Install(t Target, values map[string]string) error {
 }
 
 func (i *Installer) write(t Target, data []byte) error {
-	if !fsguard.IsWithinRoot(i.Root, t.Path) {
-		return fmt.Errorf("target %q: path %q is outside root %q", t.Name, t.Path, i.Root)
+	// Re-validate immediately before the write: the tree may have changed
+	// since startup, so a cached verdict is not safe to act on.
+	safe, err := fsguard.CheckPath(i.Root, t.Path)
+	if err != nil {
+		return fmt.Errorf("target %q: %w", t.Name, err)
 	}
-	return Swap(t.Path, data, t.Mode)
+	// Do not churn the path when the bytes are unchanged; readers must not be
+	// woken for an update that changes nothing.
+	if existing, err := os.ReadFile(safe); err == nil && bytes.Equal(existing, data) {
+		return nil
+	} else if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("target %q: inspect %q: %w", t.Name, safe, err)
+	}
+	return Swap(safe, data, t.Mode)
 }
 
 // Remove deletes target, if present.
 func (i *Installer) Remove(t Target) error {
-	if !fsguard.IsWithinRoot(i.Root, t.Path) {
-		return fmt.Errorf("target %q: path %q is outside root %q", t.Name, t.Path, i.Root)
+	safe, err := fsguard.CheckPath(i.Root, t.Path)
+	if err != nil {
+		return fmt.Errorf("target %q: %w", t.Name, err)
 	}
-	if err := os.Remove(t.Path); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(safe); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil

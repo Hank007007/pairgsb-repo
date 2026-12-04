@@ -18,11 +18,13 @@ func LoadFile(path string) (*Store, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			s.path = path
 			return s, nil
 		}
 		return nil, err
 	}
 	if len(data) == 0 {
+		s.path = path
 		return s, nil
 	}
 	var st fileState

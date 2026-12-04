@@ -1,6 +1,9 @@
 package naming
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 var reservedHandles = map[string]struct{}{
 	"abuse":         {},
@@ -19,6 +22,19 @@ var reservedHandles = map[string]struct{}{
 
 // IsReserved reports whether a handle is on the reserved-name list.
 func IsReserved(handle string) bool {
-	_, ok := reservedHandles[strings.ToLower(handle)]
+	key := removeMarks(NormalizeHandle(handle))
+	_, ok := reservedHandles[key]
 	return ok
+}
+
+func removeMarks(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if unicode.Is(unicode.M, r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

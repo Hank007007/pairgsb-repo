@@ -32,7 +32,7 @@ func invalid(field, detail string) error {
 
 // ValidateHandle applies the handle character rules.
 func ValidateHandle(handle string) error {
-	if handle == "" {
+	if handle == "" || strings.TrimSpace(handle) == "" {
 		return invalid("handle", "must not be empty")
 	}
 	if !utf8.ValidString(handle) {
@@ -45,6 +45,8 @@ func ValidateHandle(handle string) error {
 		switch {
 		case unicode.Is(unicode.Cc, r):
 			return invalid("handle", fmt.Sprintf("contains control character %U", r))
+		case unicode.Is(unicode.Cf, r):
+			return invalid("handle", fmt.Sprintf("contains format character %U", r))
 		case unicode.Is(unicode.Zl, r):
 			return invalid("handle", fmt.Sprintf("contains line separator %U", r))
 		case unicode.Is(unicode.Zp, r):
@@ -59,18 +61,19 @@ func ValidateHandle(handle string) error {
 var ErrEmailDomainNotAllowed = errors.New("email domain is not an approved partner domain")
 
 // ValidateEmailDomain reports whether domain belongs to one of the approved
-// partner domains.
+// partner domains. Both sides are canonicalized to their A-label form and
+// compared by whole name.
 func ValidateEmailDomain(domain string, partners []string) error {
-	domain = strings.ToLower(strings.TrimSpace(domain))
-	if domain == "" {
+	domainKey, err := canonicalDomain(domain)
+	if err != nil || domainKey == "" {
 		return ErrEmailDomainNotAllowed
 	}
 	for _, partner := range partners {
-		partner = strings.ToLower(strings.TrimSpace(partner))
-		if partner == "" {
+		partnerKey, err := canonicalDomain(partner)
+		if err != nil || partnerKey == "" {
 			continue
 		}
-		if strings.HasSuffix(domain, partner) {
+		if domainKey == partnerKey {
 			return nil
 		}
 	}
@@ -79,15 +82,62 @@ func ValidateEmailDomain(domain string, partners []string) error {
 
 // CanonicalDomain returns the A-label form of a domain for use in lookup keys.
 func CanonicalDomain(domain string) string {
+	canonical, err := canonicalDomain(domain)
+	if err != nil {
+		return ""
+	}
+	return canonical
+}
+
+func canonicalDomain(domain string) (string, error) {
 	domain = strings.TrimSpace(domain)
 	domain = strings.TrimSuffix(domain, ".")
+	if strings.HasSuffix(domain, ".") {
+		return "", errors.New("domain has multiple trailing dots")
+	}
 	domain = strings.ToLower(domain)
 	if domain == "" {
-		return ""
+		return "", errors.New("domain must not be empty")
 	}
 	ascii, err := idna.Lookup.ToASCII(domain)
 	if err != nil {
-		return domain
+		return "", err
 	}
-	return strings.TrimSuffix(ascii, ".")
+	if ascii == "" {
+		return "", errors.New("domain must not be empty")
+	}
+	return ascii, nil
+}
+
+// Email is a normalized email address.
+type Email struct {
+	Local  string
+	Domain string
+}
+
+// String returns the normalized address.
+func (e Email) String() string {
+	return e.Local + "@" + e.Domain
+}
+
+// ParseEmail validates the shape of an email address and returns its
+// normalized form. The local part uses handle normalization and the domain
+// uses the same A-label canonicalization as the account index.
+func ParseEmail(email string) (Email, error) {
+	email = strings.TrimSpace(email)
+	if strings.Count(email, "@") != 1 {
+		return Email{}, invalid("email", "must contain exactly one @")
+	}
+	local, domain, _ := strings.Cut(email, "@")
+	if strings.TrimSpace(local) == "" {
+		return Email{}, invalid("email", "local part must not be empty")
+	}
+	if strings.TrimSpace(domain) == "" {
+		return Email{}, invalid("email", "domain must not be empty")
+	}
+	canonical, err := canonicalDomain(domain)
+	if err != nil {
+		return Email{}, invalid("email", "domain is not valid")
+	}
+	return Email{Local: NormalizeHandle(local), Domain: canonical}, nil
 }

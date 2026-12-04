@@ -21,7 +21,7 @@ export function parseUri(value) {
   }
 }
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', '::1']);
 
 /**
  * @param {URL} url
@@ -29,6 +29,28 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
  */
 export function isLoopback(url) {
   return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
+}
+
+/**
+ * The narrow loopback port exception of docs/redirect-uri.md 搂2.3: the
+ * registered URI must be http on a loopback literal without a port, and the
+ * request must keep the scheme, host, path, and query, differing only in
+ * port.
+ *
+ * @param {URL} known  parsed registered URI
+ * @param {URL} target  parsed request URI
+ * @returns {boolean}
+ */
+function loopbackPortException(known, target) {
+  if (!isLoopback(known) || !isLoopback(target)) {
+    return false;
+  }
+  if (known.port !== '') {
+    return false;
+  }
+  return known.hostname === target.hostname
+    && known.pathname === target.pathname
+    && known.search === target.search;
 }
 
 /**
@@ -46,30 +68,22 @@ export function matches(registeredUris, candidate) {
   if (!target) {
     return false;
   }
+  if (target.hash !== '') {
+    return false;
+  }
 
   for (const registered of registeredUris) {
     if (typeof registered !== 'string') {
       continue;
     }
+    if (candidate === registered) {
+      return true;
+    }
     const known = parseUri(registered);
     if (!known) {
       continue;
     }
-
-    if (candidate === registered) {
-      return true;
-    }
-
-    if (candidate.startsWith(registered)) {
-      return true;
-    }
-
-    if (
-      isLoopback(known) &&
-      isLoopback(target) &&
-      known.pathname === target.pathname &&
-      known.search === target.search
-    ) {
+    if (loopbackPortException(known, target)) {
       return true;
     }
   }

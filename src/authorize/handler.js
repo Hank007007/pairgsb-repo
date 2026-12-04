@@ -52,12 +52,26 @@ export function handleAuthorize(params, context = {}) {
     };
   }
 
-  if (needsConsent({
+  const consentNeeded = needsConsent({
     client: request.client,
     user: { user_id: request.session.user_id },
     scopes: request.scopes,
     prompt: request.prompt,
-  })) {
+  });
+
+  if (request.prompt.includes('none')) {
+    if (consentNeeded) {
+      return redirectError(
+        request.redirect_uri,
+        'consent_required',
+        'Consent is required.',
+        request.state,
+      );
+    }
+    return issueAndRedirect(request);
+  }
+
+  if (consentNeeded) {
     return {
       status: 200,
       headers: {

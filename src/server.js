@@ -144,7 +144,6 @@ async function route(req, res) {
   if (req.method === 'GET' && url.pathname === '/authorize') {
     const result = handleAuthorize(url.searchParams, {
       sessionId,
-      currentLocation: url.toString(),
     });
     send(res, result);
     return;
@@ -163,7 +162,7 @@ async function route(req, res) {
       return;
     }
     const form = new URLSearchParams(body);
-    send(res, handleConsentSubmission(form, { sessionId, currentLocation: url.toString() }));
+    send(res, handleConsentSubmission(form, { sessionId }));
     return;
   }
 

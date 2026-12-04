@@ -75,20 +75,16 @@ export function recordConsent(clientId, userId, scopes) {
 export function needsConsent({ client, user, scopes, prompt }) {
   const prompts = Array.isArray(prompt) ? prompt : [];
 
-  if (prompts.includes('none')) {
-    return true;
-  }
-
   if (prompts.includes('consent')) {
     return true;
   }
 
   const existing = user ? getConsent(client.client_id, user.user_id) : undefined;
-  if (existing) {
-    return false;
+  if (!existing) {
+    return true;
   }
 
-  return true;
+  return !scopes.every((scope) => existing.scopes.includes(scope));
 }
 
 /**

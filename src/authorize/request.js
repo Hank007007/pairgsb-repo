@@ -7,7 +7,7 @@
 import { getClient } from '../clients.js';
 import { getSession } from '../sessions.js';
 import { matches } from './redirect.js';
-import { redirectError } from './errors.js';
+import { jsonError, redirectError } from './errors.js';
 
 const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
 
@@ -75,21 +75,27 @@ export function resolveScopes(client, rawScope) {
 /**
  * Validate the PKCE parameters.
  *
+ * @param {import('../clients.js').ClientRegistration} client
  * @param {string|undefined} codeChallenge
  * @param {string|undefined} codeChallengeMethod
  * @returns {string|undefined} an error description when invalid
  */
-export function requirePkce(codeChallenge, codeChallengeMethod) {
+export function requirePkce(client, codeChallenge, codeChallengeMethod) {
   if (codeChallenge === undefined) {
+    if (client.type !== 'confidential') {
+      return 'code_challenge is required';
+    }
+    if (codeChallengeMethod !== undefined) {
+      return 'code_challenge is required';
+    }
     return undefined;
   }
 
-  const method = codeChallengeMethod ?? 'plain';
-  if (method !== 'S256' && method !== 'plain') {
+  if (codeChallengeMethod !== 'S256') {
     return 'code_challenge_method must be S256';
   }
 
-  if (method === 'S256' && (codeChallenge.length !== 43 || !BASE64URL_RE.test(codeChallenge))) {
+  if (codeChallenge.length !== 43 || !BASE64URL_RE.test(codeChallenge)) {
     return 'code_challenge is malformed';
   }
 
@@ -127,7 +133,6 @@ export function validate(params, context = {}) {
   const redirectUri = single(params, 'redirect_uri');
   const state = single(params, 'state');
   const session = getSession(context.sessionId);
-  const currentLocation = context.currentLocation ?? 'http://127.0.0.1:3000/authorize';
 
   const client = clientId ? getClient(clientId) : undefined;
   const matched = client && redirectUri && matches(client.redirect_uris, redirectUri)
@@ -137,37 +142,31 @@ export function validate(params, context = {}) {
   if (!client || !matched) {
     return {
       ok: false,
-      error: redirectError(currentLocation, 'invalid_request', 'The request could not be processed.'),
-      redirect_uri: currentLocation,
+      error: jsonError('invalid_request', 'The request could not be processed.'),
     };
   }
 
-  const responseType = single(params, 'response_type');
+  const trustedError = (error, description) => ({
+    ok: false,
+    redirect_uri: matched,
+    error: redirectError(matched, error, description, state),
+  });
+
   const responseMode = single(params, 'response_mode');
-  if (responseMode !== undefined && responseMode !== 'query') {
-    return {
-      ok: false,
-      redirect_uri: matched,
-      error: redirectError(matched, 'invalid_request', 'Unsupported response mode.'),
-    };
+  if (responseMode !== undefined) {
+    return trustedError('invalid_request', 'Unsupported response mode.');
   }
-  if (!responseType || !responseType.includes('code')) {
-    return {
-      ok: false,
-      redirect_uri: matched,
-      error: redirectError(matched, 'invalid_request', 'Unsupported response type.'),
-    };
+
+  const responseType = single(params, 'response_type');
+  if (responseType !== 'code') {
+    return trustedError('invalid_request', 'Unsupported response type.');
   }
 
   const codeChallenge = single(params, 'code_challenge');
   const codeChallengeMethod = single(params, 'code_challenge_method');
-  const pkceError = requirePkce(codeChallenge, codeChallengeMethod);
+  const pkceError = requirePkce(client, codeChallenge, codeChallengeMethod);
   if (pkceError) {
-    return {
-      ok: false,
-      redirect_uri: matched,
-      error: redirectError(matched, 'invalid_request', pkceError),
-    };
+    return trustedError('invalid_request', pkceError);
   }
 
   const scopes = resolveScopes(client, single(params, 'scope'));
@@ -175,11 +174,7 @@ export function validate(params, context = {}) {
   const offlineRequested = scopes.includes('offline_access');
 
   if (unregistered.length > 0 || (offlineRequested && !client.offline_access_allowed)) {
-    return {
-      ok: false,
-      redirect_uri: currentLocation,
-      error: redirectError(currentLocation, 'invalid_scope', 'Requested scope is not available.'),
-    };
+    return trustedError('invalid_scope', 'Requested scope is not available.');
   }
 
   return {

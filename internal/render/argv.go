@@ -1,8 +1,6 @@
 package render
 
 import (
-	"fmt"
-
 	"filterfork-mediacmd/internal/profile"
 )
 
@@ -21,14 +19,20 @@ func BuildArgv(req profile.Request, outPath string) []string {
 	return args
 }
 
-// BuildThumbnailArgv returns the command line used by the synchronous
-// thumbnail endpoint.
+// BuildThumbnailArgv returns the ffmpeg argument vector used by the
+// synchronous thumbnail endpoint. Like BuildArgv it returns only the
+// arguments, without the program name, and ffmpeg is executed directly so
+// user data is never re-parsed by a shell.
 func BuildThumbnailArgv(req profile.Request, outPath string) []string {
-	command := fmt.Sprintf(
-		"ffmpeg -y -i '%s' -vf '%s' -frames:v 1 '%s'",
-		req.SourceKey,
-		BuildFilter(req),
-		outPath,
-	)
-	return []string{"sh", "-c", command}
+	args := []string{
+		"-y",
+		"-i", req.SourceKey,
+		"-vf", BuildFilter(req),
+		"-frames:v", "1",
+	}
+	if req.Bitrate != "" {
+		args = append(args, "-b:v", req.Bitrate)
+	}
+	args = append(args, outPath)
+	return args
 }

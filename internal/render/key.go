@@ -3,6 +3,7 @@ package render
 import (
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"filterfork-mediacmd/internal/profile"
@@ -18,18 +19,43 @@ func OutputPath(outRoot, sourceKey, format string) (string, error) {
 	rel := strings.TrimSuffix(sourceKey, ext) + "." + format
 	out := filepath.Join(root, rel)
 
-	if !strings.HasPrefix(out, root) {
+	contained, err := isWithinRoot(root, out)
+	if err != nil {
+		return "", err
+	}
+	if !contained {
 		return "", ErrOutputOutsideRoot
 	}
 	return out, nil
 }
 
+func isWithinRoot(root, target string) (bool, error) {
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false, err
+	}
+	if rel == "." {
+		return true, nil
+	}
+	return rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(filepath.Separator)) &&
+		!filepath.IsAbs(rel), nil
+}
+
 // DedupeKey returns the cache key for a request.
 func DedupeKey(req profile.Request) string {
-	return strings.Join([]string{
+	fields := []string{
 		req.SourceKey,
 		req.Format,
-		req.Resolution,
+		BuildFilter(req),
 		req.Watermark,
-	}, "|")
+		strconv.Itoa(WatermarkVersion),
+	}
+	var b strings.Builder
+	for _, field := range fields {
+		b.WriteString(strconv.Itoa(len(field)))
+		b.WriteByte(':')
+		b.WriteString(field)
+	}
+	return b.String()
 }

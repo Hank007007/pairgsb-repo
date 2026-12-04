@@ -8,7 +8,7 @@ import (
 )
 
 // WatermarkVersion identifies the watermark layout used by the renderer.
-const WatermarkVersion = 1
+const WatermarkVersion = 2
 
 func fontSize(preset string) int {
 	switch preset {

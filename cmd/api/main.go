@@ -66,7 +66,7 @@ func (s *server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := exec.CommandContext(ctx, "ffmpeg", argv...)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		log.Printf("thumbnail command failed: %v: %s", err, output)
 		s.writeJSON(w, http.StatusBadGateway, response{Error: "thumbnail render failed"})

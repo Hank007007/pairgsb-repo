@@ -26,6 +26,8 @@ const (
 	CAFile   = "ca.crt"
 )
 
+const defaultMaxBackoff = 5 * time.Minute
+
 // IssueFunc signs a new leaf certificate valid for ttl and returns it together
 // with the issuing CA certificate in PEM form.
 type IssueFunc func(ttl time.Duration) (leaf *tls.Certificate, caPEM []byte, err error)
@@ -42,6 +44,8 @@ type Config struct {
 	RenewBefore time.Duration
 	// Interval is the delay between lifetime checks.
 	Interval time.Duration
+	// MaxBackoff caps the wait between consecutive failed renewal attempts.
+	MaxBackoff time.Duration
 	// Now returns the current time. Defaults to time.Now.
 	Now func() time.Time
 	// Logf receives lifecycle messages. May be nil.
@@ -74,6 +78,9 @@ func New(cfg Config) (*Daemon, error) {
 	if cfg.Interval <= 0 {
 		cfg.Interval = 10 * time.Second
 	}
+	if cfg.MaxBackoff <= 0 {
+		cfg.MaxBackoff = defaultMaxBackoff
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -95,6 +102,9 @@ func New(cfg Config) (*Daemon, error) {
 func (d *Daemon) Current() *tls.Certificate {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
+	if d.cert != nil && d.cert.Leaf != nil && !d.cfg.Now().Before(d.cert.Leaf.NotAfter) {
+		return nil
+	}
 	return d.cert
 }
 
@@ -111,6 +121,7 @@ func (d *Daemon) Renew() error {
 	if err := d.writeMaterial(leaf, caPEM); err != nil {
 		return err
 	}
+	d.publish(leaf)
 	d.cfg.Logf("rotate: wrote replacement certificate serial=%s notAfter=%s",
 		leaf.Leaf.SerialNumber, leaf.Leaf.NotAfter.Format(time.RFC3339))
 	return nil
@@ -119,6 +130,7 @@ func (d *Daemon) Renew() error {
 // Run checks the certificate lifetime until ctx is cancelled. It renews the
 // certificate when it is within RenewBefore of expiry.
 func (d *Daemon) Run(ctx context.Context) error {
+	var failures int
 	for {
 		select {
 		case <-ctx.Done():
@@ -132,19 +144,48 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 		if d.needsRenew() {
 			if err := d.Renew(); err != nil {
-				d.cfg.Logf("rotate: renewal failed: %v", err)
+				failures++
+				wait := d.backoff(failures)
+				d.cfg.Logf("rotate: renewal failed (consecutive failure %d): %v; retrying in %s",
+					failures, err, wait)
+				if !d.wait(ctx, wait) {
+					return nil
+				}
 				continue
 			}
+			failures = 0
 		}
 
-		timer := time.NewTimer(d.cfg.Interval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		if !d.wait(ctx, d.cfg.Interval) {
 			return nil
-		case <-timer.C:
 		}
 	}
+}
+
+// wait blocks for delay or until ctx is cancelled. It reports false when the
+// context is done.
+func (d *Daemon) wait(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// backoff returns the wait after failures consecutive failed attempts. The
+// wait doubles with each failure and is capped at MaxBackoff.
+func (d *Daemon) backoff(failures int) time.Duration {
+	wait := d.cfg.Interval
+	for i := 1; i < failures; i++ {
+		wait *= 2
+		if wait >= d.cfg.MaxBackoff {
+			return d.cfg.MaxBackoff
+		}
+	}
+	return wait
 }
 
 // Ensure issues and publishes a certificate immediately if none is loaded.
@@ -210,9 +251,8 @@ func (d *Daemon) writeMaterial(leaf *tls.Certificate, caPEM []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(filepath.Join(d.cfg.Dir, CertFile), certPEM, 0o644); err != nil {
-		return err
-	}
+	// Write the key first and the certificate last so the material directory
+	// never presents a certificate whose matching key is not yet in place.
 	if err := writeFileAtomic(filepath.Join(d.cfg.Dir, KeyFile), keyPEM, 0o600); err != nil {
 		return err
 	}
@@ -220,6 +260,9 @@ func (d *Daemon) writeMaterial(leaf *tls.Certificate, caPEM []byte) error {
 		if err := writeFileAtomic(filepath.Join(d.cfg.Dir, CAFile), caPEM, 0o644); err != nil {
 			return err
 		}
+	}
+	if err := writeFileAtomic(filepath.Join(d.cfg.Dir, CertFile), certPEM, 0o644); err != nil {
+		return err
 	}
 	return nil
 }

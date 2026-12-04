@@ -26,7 +26,7 @@ func Fingerprint(cert *x509.Certificate) (string, error) {
 }
 
 // PinSet is a set of public-key fingerprints. A peer is accepted when the
-// fingerprint of its certificate appears in the set.
+// fingerprint of the certificate of the CA that issued it appears in the set.
 type PinSet struct {
 	pins map[string]struct{}
 }
@@ -69,8 +69,10 @@ func (s *PinSet) Len() int {
 	return len(s.pins)
 }
 
-// PinsFor builds the pin set that callers distribute for a CA and the leaf
-// certificate it issued.
+// PinsFor builds the pin set that callers distribute for the issuing CA. The
+// leaf certificate is accepted for call-site symmetry but its rotating public
+// key is not part of the pin set: the set identifies CAs, not individual
+// leaves.
 func PinsFor(caCert, leafCert *x509.Certificate) *PinSet {
 	set := NewPinSet()
 	if caCert != nil {
@@ -78,16 +80,11 @@ func PinsFor(caCert, leafCert *x509.Certificate) *PinSet {
 			set.Add(fp)
 		}
 	}
-	if leafCert != nil {
-		if fp, err := Fingerprint(leafCert); err == nil {
-			set.Add(fp)
-		}
-	}
 	return set
 }
 
 // VerifyPeer validates the peer chain against roots and requires the peer
-// certificate to be covered by the pin set.
+// certificate's issuing CA to be covered by the pin set.
 func (s *PinSet) VerifyPeer(chain []*x509.Certificate, roots *x509.CertPool) error {
 	if len(chain) == 0 {
 		return errors.New("verify: empty peer certificate chain")
@@ -110,14 +107,33 @@ func (s *PinSet) VerifyPeer(chain []*x509.Certificate, roots *x509.CertPool) err
 		return fmt.Errorf("verify: peer chain is not trusted: %w", err)
 	}
 
-	fp, err := Fingerprint(chain[0])
+	issuer, err := issuingCA(chain)
+	if err != nil {
+		return err
+	}
+	fp, err := Fingerprint(issuer)
 	if err != nil {
 		return err
 	}
 	if !s.Contains(fp) {
-		return fmt.Errorf("verify: peer public key fingerprint %s is not pinned", fp)
+		return fmt.Errorf("verify: issuing CA public key fingerprint %s is not pinned", fp)
 	}
 	return nil
+}
+
+// issuingCA returns the certificate that signed the peer leaf. A peer must
+// present the issuing CA certificate in its chain.
+func issuingCA(chain []*x509.Certificate) (*x509.Certificate, error) {
+	leaf := chain[0]
+	for _, cert := range chain[1:] {
+		if leaf.CheckSignatureFrom(cert) == nil {
+			return cert, nil
+		}
+	}
+	if len(chain) > 1 {
+		return nil, errors.New("verify: no certificate in the peer chain signed the leaf")
+	}
+	return nil, errors.New("verify: peer presented a leaf without its issuing CA certificate")
 }
 
 func normalize(fingerprint string) string {

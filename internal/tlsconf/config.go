@@ -25,13 +25,22 @@ type ClientOptions struct {
 // NewClientConfig returns a tls.Config for the client side of a leafcustody
 // connection.
 func NewClientConfig(opts ClientOptions) *tls.Config {
+	verifyConnection := func(state tls.ConnectionState) error {
+		if opts.Pins == nil {
+			return nil
+		}
+		chain := state.VerifiedChains
+		if len(chain) == 0 || len(chain[0]) == 0 {
+			chain = [][]*x509.Certificate{state.PeerCertificates}
+		}
+		return opts.Pins.VerifyPeer(chain[0], opts.Roots)
+	}
 	return &tls.Config{
 		MinVersion:           tls.VersionTLS13,
 		RootCAs:              opts.Roots,
 		ServerName:           opts.ServerName,
 		GetClientCertificate: opts.GetClientCertificate,
-		// Peer chain validation is performed by the verify package.
-		InsecureSkipVerify: true,
+		VerifyConnection:     verifyConnection,
 	}
 }
 

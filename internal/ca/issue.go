@@ -141,14 +141,18 @@ func (w *Whitelist) Allowed(host string) bool {
 		return false
 	}
 	for _, pattern := range w.patterns {
-		if strings.Contains(pattern, "*") {
-			suffix := strings.Trim(pattern, "*.")
-			if strings.HasSuffix(host, suffix) {
-				return true
-			}
+		if pattern == host {
+			return true
+		}
+		if !strings.HasPrefix(pattern, "*.") {
 			continue
 		}
-		if host == pattern {
+		suffix := pattern[1:] // leading dot plus the suffix, e.g. ".corp.internal"
+		if !strings.HasSuffix(host, suffix) {
+			continue
+		}
+		label := host[:len(host)-len(suffix)]
+		if label != "" && !strings.Contains(label, ".") {
 			return true
 		}
 	}

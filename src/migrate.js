@@ -1,9 +1,18 @@
-import { CheckpointError } from './codec/revive.js';
+import { CheckpointError, assertNoForbiddenMembers } from './codec/revive.js';
 
 export const CURRENT_FORMAT_VERSION = 2;
 
 function hasOwn(object, key) {
   return Object.prototype.hasOwnProperty.call(object, key);
+}
+
+function defineOwnProperty(target, key, value) {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true
+  });
 }
 
 /**
@@ -50,7 +59,7 @@ function transformTree(node, transform) {
   }
 
   for (const key of Object.keys(node)) {
-    node[key] = transformTree(node[key], transform);
+    defineOwnProperty(node, key, transformTree(node[key], transform));
   }
 
   if (hasOwn(node, '$t')) {
@@ -71,6 +80,10 @@ function transformTree(node, transform) {
 export function migrate(body, fromVersion) {
   let version = Number.isInteger(fromVersion) ? fromVersion : 1;
   let current = body;
+
+  // Migration operates on the same untrusted stored tree and must uphold
+  // format spec 3.3 itself; the restore pipeline validates earlier too.
+  assertNoForbiddenMembers(current);
 
   while (version < CURRENT_FORMAT_VERSION) {
     const step = MIGRATIONS.get(version);
@@ -99,7 +112,7 @@ export function migrateVar(node) {
   const fields = {};
   for (const key of Object.keys(node)) {
     if (key === '$t') continue;
-    fields[key] = node[key];
+    defineOwnProperty(fields, key, node[key]);
   }
   return { v: fields };
 }

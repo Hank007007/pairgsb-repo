@@ -69,3 +69,74 @@ export function check(node, limits = DEFAULT_LIMITS) {
   }
   return size;
 }
+
+function limitOr(value, fallback) {
+  return Number.isInteger(value) ? value : fallback;
+}
+
+/**
+ * Enforce all three quotas against the whole stored value tree before any
+ * runtime value is constructed (docs/restore-policy.md section 2.3).
+ *
+ * Every scalar, array, object and tag node counts toward `maxNodes`; the root
+ * is at depth 0 and a node deeper than `maxDepth` violates the policy; and
+ * the UTF-8 JSON serialisation size must not exceed `maxBytes`. The first
+ * violation throws a `QuotaError` carrying the policy name and the observed
+ * and permitted values.
+ *
+ * @returns {{ nodes: number, depth: number, bytes: number, limits: object }}
+ */
+export function enforceLimits(root, limits = DEFAULT_LIMITS) {
+  const maxNodes = limitOr(limits.maxNodes, DEFAULT_LIMITS.maxNodes);
+  const maxDepth = limitOr(limits.maxDepth, DEFAULT_LIMITS.maxDepth);
+  const maxBytes = limitOr(limits.maxBytes, DEFAULT_LIMITS.maxBytes);
+
+  const bytes = encodedSize(root);
+  if (bytes > maxBytes) {
+    throw new QuotaError('checkpoint encoded size exceeds maxBytes', {
+      policy: 'maxBytes',
+      observed: bytes,
+      permitted: maxBytes,
+      size: bytes,
+      maxBytes
+    });
+  }
+
+  let nodes = 0;
+  let depthSeen = 0;
+  walk(root, (node, depth) => {
+    nodes += 1;
+    if (depth > depthSeen) {
+      depthSeen = depth;
+    }
+
+    if (nodes > maxNodes) {
+      throw new QuotaError('checkpoint node count exceeds maxNodes', {
+        policy: 'maxNodes',
+        observed: nodes,
+        permitted: maxNodes,
+        nodes,
+        maxNodes,
+        depth
+      });
+    }
+
+    if (depth > maxDepth) {
+      throw new QuotaError('checkpoint nesting depth exceeds maxDepth', {
+        policy: 'maxDepth',
+        observed: depth,
+        permitted: maxDepth,
+        depth,
+        maxDepth,
+        nodes
+      });
+    }
+  });
+
+  return {
+    nodes,
+    depth: depthSeen,
+    bytes,
+    limits: { maxNodes, maxDepth, maxBytes }
+  };
+}

@@ -5,22 +5,49 @@ import { createHash } from 'node:crypto';
  *
  * The digest is shared by the writer (when a checkpoint is stored) and by the
  * restore path, so both sides must agree on the exact text.
+ *
+ * Canonicalisation follows docs/checkpoint-format.md §5.1: every object at
+ * every level has its keys sorted, arrays keep element order, and scalars are
+ * emitted as JSON. The result depends only on the tree's content, never on
+ * the insertion order of object keys or on runtime types produced later.
  */
 export function canonical(value) {
-  if (value === null || typeof value !== 'object') {
+  return canonicalize(value);
+}
+
+function canonicalize(value) {
+  if (value === null) {
+    return 'null';
+  }
+
+  const type = typeof value;
+  if (type === 'string') {
     return JSON.stringify(value);
+  }
+  if (type === 'number' || type === 'boolean') {
+    return JSON.stringify(value);
+  }
+  if (type === 'undefined' || type === 'function' || type === 'symbol') {
+    return 'null';
+  }
+  if (type === 'bigint') {
+    throw new TypeError('bigint is not a valid JSON scalar');
   }
 
   if (Array.isArray(value)) {
-    return JSON.stringify(value);
+    const parts = [];
+    for (const item of value) {
+      parts.push(canonicalize(item));
+    }
+    return `[${parts.join(',')}]`;
   }
 
   const keys = Object.keys(value).sort();
-  const sorted = {};
+  const parts = [];
   for (const key of keys) {
-    sorted[key] = value[key];
+    parts.push(`${JSON.stringify(key)}:${canonicalize(value[key])}`);
   }
-  return JSON.stringify(sorted);
+  return `{${parts.join(',')}}`;
 }
 
 /**

@@ -1,13 +1,33 @@
 'use strict';
 
+const crypto = require('node:crypto');
+
 /**
  * Cache key for a compiled query.
+ *
+ * The key covers the tenant identity, the part of the query object that
+ * affects compiled output, and a hash of the final compiled Cypher text.
  */
-function buildKey(spec) {
-  return JSON.stringify({
+function buildKey(tenant, spec, cypher) {
+  const structure = JSON.stringify({
     label: spec.label,
+    relType: spec.relType,
+    direction: spec.direction,
     props: spec.props,
+    orderBy: spec.orderBy,
+    order: spec.order,
+    limit: spec.limit,
+    skip: spec.skip,
   });
+
+  return crypto
+    .createHash('sha256')
+    .update(String(tenant))
+    .update('\0')
+    .update(structure)
+    .update('\0')
+    .update(cypher)
+    .digest('hex');
 }
 
 /**

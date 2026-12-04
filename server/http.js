@@ -55,8 +55,27 @@ function sendError(res, status, message) {
   sendJson(res, status, { error: { message } });
 }
 
+/**
+ * Send an error response for a failed request.
+ *
+ * Validation failures surface their descriptive message with HTTP 400.
+ * Anything else (driver or backend failures) is reported with a generic
+ * message so internals such as compiled Cypher never leak to the client.
+ */
+function sendFailure(res, err) {
+  if (err instanceof ValidationError) {
+    sendError(res, 400, err.message);
+    return;
+  }
+
+  const status =
+    err && Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+  sendError(res, status, 'internal error');
+}
+
 module.exports = {
   readJson,
   sendJson,
   sendError,
+  sendFailure,
 };

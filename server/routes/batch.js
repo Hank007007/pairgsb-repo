@@ -1,9 +1,8 @@
 'use strict';
 
 const { ValidationError } = require('../../src/validate');
-const { buildMany } = require('../../src/build');
-const { buildKey } = require('../cache');
-const { readJson, sendJson, sendError } = require('../http');
+const { resolveCompiled } = require('../compile');
+const { readJson, sendJson, sendFailure } = require('../http');
 
 const MAX_BATCH_SIZE = 50;
 
@@ -11,8 +10,9 @@ const MAX_BATCH_SIZE = 50;
  * POST /batch
  *
  * Body: { "queries": [ { ... }, { ... } ] }.
- * The tenant is taken from the session; a `tenant` field in the body is
- * ignored.
+ * Every query goes through the same validation, tenant scoping, parameter
+ * binding, and cache as the single-entry point. The tenant is taken from
+ * the session; a `tenant` field in the body is ignored.
  */
 async function batchRoute(req, res, ctx) {
   try {
@@ -32,27 +32,10 @@ async function batchRoute(req, res, ctx) {
       throw new ValidationError(`queries must contain at most ${MAX_BATCH_SIZE} entries`);
     }
 
-    for (const spec of specs) {
-      if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) {
-        throw new ValidationError('each query must be an object');
-      }
-      if (typeof spec.label !== 'string' || spec.label.trim() === '') {
-        throw new ValidationError('label must be a non-empty string');
-      }
-    }
-
-    const built = buildMany(specs);
+    const compiledList = specs.map((spec) => resolveCompiled(spec, ctx.session.tenant, ctx.cache));
     const results = [];
 
-    for (let index = 0; index < specs.length; index += 1) {
-      const key = buildKey(specs[index]);
-      let compiled = ctx.cache.get(key);
-
-      if (!compiled) {
-        compiled = built[index];
-        ctx.cache.set(key, compiled);
-      }
-
+    for (const compiled of compiledList) {
       const result = await ctx.driver.run(compiled.cypher, compiled.params);
       results.push({ rows: (result && result.records) || [] });
     }
@@ -65,7 +48,7 @@ async function batchRoute(req, res, ctx) {
       },
     });
   } catch (err) {
-    sendError(res, err.status || 500, err.message);
+    sendFailure(res, err);
   }
 }
 

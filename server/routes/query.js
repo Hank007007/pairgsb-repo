@@ -1,10 +1,8 @@
 'use strict';
 
-const { assertQueryShape, ValidationError } = require('../../src/validate');
-const { buildQuery } = require('../../src/build');
-const { injectTenant } = require('../../src/scope');
-const { buildKey } = require('../cache');
-const { readJson, sendJson, sendError } = require('../http');
+const { ValidationError } = require('../../src/validate');
+const { resolveCompiled } = require('../compile');
+const { readJson, sendJson, sendFailure } = require('../http');
 
 /**
  * POST /query
@@ -23,17 +21,7 @@ async function queryRoute(req, res, ctx) {
 
     const spec = body.query !== undefined ? body.query : body;
 
-    assertQueryShape(spec);
-
-    const key = buildKey(spec);
-    let compiled = ctx.cache.get(key);
-
-    if (!compiled) {
-      const built = buildQuery(spec);
-      compiled = injectTenant(built.cypher, built.params, ctx.session.tenant);
-      ctx.cache.set(key, compiled);
-    }
-
+    const compiled = resolveCompiled(spec, ctx.session.tenant, ctx.cache);
     const result = await ctx.driver.run(compiled.cypher, compiled.params);
     const rows = (result && result.records) || [];
 
@@ -45,8 +33,7 @@ async function queryRoute(req, res, ctx) {
       },
     });
   } catch (err) {
-    const status = err.status || 500;
-    sendError(res, status, err.message);
+    sendFailure(res, err);
   }
 }
 

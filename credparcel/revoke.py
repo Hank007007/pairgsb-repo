@@ -35,7 +35,7 @@ class RevocationRegistry:
 
         count = 0
         for lease in self._store.all_leases():
-            if lease.lease_id == subject and not lease.is_expired(now):
+            if lease.subject == subject and not lease.is_expired(now):
                 self._revoked.add(lease.lease_id)
                 count += 1
         return count

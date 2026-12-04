@@ -6,21 +6,23 @@ backend round-trip; a hit must be indistinguishable from that round-trip.
 
 from __future__ import annotations
 
-from typing import Dict, Optional, Tuple
+from typing import Dict, FrozenSet, Optional, Tuple
 
 from .backend import Credential
+
+
+CacheKey = Tuple[str, FrozenSet[str], str]
 
 
 class CredentialCache:
     """Maps a cache key to a previously fetched credential."""
 
     def __init__(self) -> None:
-        self._entries: Dict[Tuple[str, ...], Credential] = {}
+        self._entries: Dict[CacheKey, Credential] = {}
         self.hits = 0
         self.misses = 0
 
-    def get(self, lease_id: str) -> Optional[Credential]:
-        key = self._key_for(lease_id)
+    def get(self, key: CacheKey) -> Optional[Credential]:
         try:
             credential = self._entries[key]
         except KeyError:
@@ -29,8 +31,8 @@ class CredentialCache:
         self.hits += 1
         return credential
 
-    def put(self, lease_id: str, credential: Credential) -> None:
-        self._entries[self._key_for(lease_id)] = credential
+    def put(self, key: CacheKey, credential: Credential) -> None:
+        self._entries[key] = credential
 
     def drop(self, lease_id: str) -> None:
         """Forget every entry belonging to ``lease_id``."""
@@ -42,5 +44,12 @@ class CredentialCache:
         self._entries.clear()
 
     @staticmethod
-    def _key_for(lease_id: str) -> Tuple[str, ...]:
-        return (lease_id,)
+    def key_for(lease_id: str, scopes: FrozenSet[str], version: str) -> CacheKey:
+        """Build the key for the exact answer a credential represents.
+
+        The key must span the lease id, its effective scope set, and the
+        credential version (policy §6.4): a narrowed renewal or a backend
+        re-mint must never reuse an entry produced for a different answer.
+        """
+
+        return (lease_id, frozenset(scopes), version)

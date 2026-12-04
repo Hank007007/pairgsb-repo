@@ -66,7 +66,13 @@ def renew(
     requested_scopes: Optional[Iterable[str]] = None,
     credential_version: str,
 ) -> Lease:
-    """Extend a lease and optionally carry a new scope set."""
+    """Extend a lease and optionally narrow its scope set.
+
+    Renewal is a ratchet: ``expires_at`` never moves backwards and never
+    beyond ``issued_at + role.max_ttl`` (§3.4), and scopes may only be
+    narrowed (§4.2). Any refusal raises before a new lease is produced, so
+    the stored lease is left untouched.
+    """
 
     if lease.is_expired(now):
         raise LeaseError("lease_expired", f"lease {lease.lease_id!r} has expired")
@@ -75,7 +81,22 @@ def renew(
 
     scopes = lease.scopes
     if requested_scopes is not None:
-        scopes = scopes | frozenset(requested_scopes)
+        requested = frozenset(requested_scopes)
+        if not requested <= lease.scopes:
+            widening = sorted(requested - lease.scopes)
+            raise LeaseError(
+                "scope_widening",
+                f"renewal of lease {lease.lease_id!r} may not add scopes {widening}",
+            )
+        scopes = lease.scopes & requested
+
+    ceiling = lease.issued_at + policy.role_for(lease.role).max_ttl
+    if new_expiry > ceiling:
+        raise LeaseError(
+            "ttl_exceeds_ceiling",
+            f"renewal of lease {lease.lease_id!r} would expire at {new_expiry}, "
+            f"beyond the role ceiling {ceiling}",
+        )
 
     return replace(
         lease,

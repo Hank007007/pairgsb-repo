@@ -23,6 +23,10 @@ var ErrVersionMismatch = errors.New("dekwrap: key version mismatch")
 // ErrNoActiveVersion is returned when the ring has no active version.
 var ErrNoActiveVersion = errors.New("dekwrap: ring has no active version")
 
+// ErrWrapVersionNotActive is returned when wrapping is requested for a version
+// that is not currently active.
+var ErrWrapVersionNotActive = errors.New("dekwrap: wrap version is not active")
+
 const (
 	versionPrefixLen = 4
 	minBlobLen       = versionPrefixLen + 12 + 16
@@ -52,11 +56,18 @@ func (w *Wrapper) Wrap(dekID string, dek []byte, kekVer int) ([]byte, int, error
 		}
 		kekVer = active
 	}
+	state, err := w.ring.State(kekVer)
+	if err != nil {
+		return nil, 0, err
+	}
+	if state != kekring.StateActive {
+		return nil, 0, fmt.Errorf("%w: version %d is %s", ErrWrapVersionNotActive, kekVer, state)
+	}
 	key, err := w.ring.Resolve(kekVer)
 	if err != nil {
 		return nil, 0, err
 	}
-	aad := buildAAD(dekID)
+	aad := buildAAD(dekID, kekVer)
 
 	blob, err := seal(key, aad, dek, w.rand)
 	if err != nil {
@@ -69,30 +80,25 @@ func (w *Wrapper) Wrap(dekID string, dek []byte, kekVer int) ([]byte, int, error
 }
 
 // Unwrap opens blob for the given DEK id. The KEK version recorded with the DEK
-// selects the key material.
+// selects the key material; the version prefix in the blob must agree with it.
 func (w *Wrapper) Unwrap(dekID string, blob []byte, recordedVer int) ([]byte, error) {
-	ver, ok := w.ring.Active()
-	if !ok {
-		return nil, ErrNoActiveVersion
-	}
-	key, err := w.ring.Resolve(ver)
-	if err != nil {
-		return nil, err
-	}
-
 	body, blobVer, err := splitBlob(blob)
 	if err != nil {
 		return nil, err
 	}
-	if blobVer != ver {
-		return nil, fmt.Errorf("%w: blob on v%d, unwrapping with v%d", ErrVersionMismatch, blobVer, ver)
+	key, err := w.ring.Resolve(recordedVer)
+	if err != nil {
+		return nil, err
 	}
-	aad := buildAAD(dekID)
+	if blobVer != recordedVer {
+		return nil, fmt.Errorf("%w: blob on v%d, unwrapping with v%d", ErrVersionMismatch, blobVer, recordedVer)
+	}
+	aad := buildAAD(dekID, recordedVer)
 	return open(key, aad, body)
 }
 
-func buildAAD(dekID string) []byte {
-	return []byte("kekcarousel:v1|dek=" + dekID)
+func buildAAD(dekID string, kekVer int) []byte {
+	return []byte(fmt.Sprintf("kekcarousel:v1|dek=%s|kekVer=%d", dekID, kekVer))
 }
 
 func seal(key, aad, plaintext []byte, r io.Reader) ([]byte, error) {

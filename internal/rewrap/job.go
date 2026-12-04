@@ -38,7 +38,8 @@ func New(meta *store.Meta, ring *kekring.Ring, wrapper *dekwrap.Wrapper, logger 
 	return &Job{meta: meta, wrap: wrapper, ring: ring, logger: logger}
 }
 
-// Run performs one pass. When dryRun is true no record is written.
+// Run performs one pass. When dryRun is true it evaluates the same migration
+// without writing metadata.
 func (j *Job) Run(dryRun bool) (Result, error) {
 	active, ok := j.ring.Active()
 	if !ok {
@@ -46,43 +47,43 @@ func (j *Job) Run(dryRun bool) (Result, error) {
 	}
 
 	pending := j.pending(active)
-	res := Result{Scanned: len(pending), Changed: len(pending), DryRun: dryRun}
-	if dryRun {
-		return res, nil
-	}
-
-	changed := 0
+	res := Result{Scanned: len(pending), DryRun: dryRun}
 	for _, rec := range pending {
-		if _, err := j.ring.Resolve(rec.KekVer); err != nil {
-			j.logger.Printf("rewrap: skip %s: %v", rec.ID, err)
-			continue
-		}
-
 		dek, err := j.wrap.Unwrap(rec.ID, rec.Blob, rec.KekVer)
 		if err != nil {
 			j.logger.Printf("rewrap: skip %s: %v", rec.ID, err)
 			continue
 		}
-		blob, _, err := j.wrap.Wrap(rec.ID, dek, dekwrap.ActiveVersion)
+		blob, newVer, err := j.wrap.Wrap(rec.ID, dek, dekwrap.ActiveVersion)
 		if err != nil {
 			j.logger.Printf("rewrap: skip %s: %v", rec.ID, err)
 			continue
 		}
-		if err := j.meta.Update(rec.ID, blob); err != nil {
+		if dryRun {
+			res.Changed++
+			continue
+		}
+		if err := j.meta.Update(rec.ID, blob, newVer); err != nil {
 			return res, err
 		}
 		j.logger.Printf("rewrapped ok id=%s from v%d to v%d", rec.ID, rec.KekVer, active)
-		changed++
+		res.Changed++
 	}
-	res.Changed = changed
 	return res, nil
 }
 
-// pending selects the records that still need re-wrapping.
+// pending selects records on the retired generation immediately before the
+// current active version. Older, newer, active, and unknown versions are not
+// part of the pending set.
 func (j *Job) pending(active int) []store.Record {
+	previous, ok := j.ring.Previous()
+	if !ok {
+		return nil
+	}
+
 	var out []store.Record
 	for _, rec := range j.meta.List() {
-		if rec.KekVer != active {
+		if rec.KekVer == previous {
 			out = append(out, rec)
 		}
 	}

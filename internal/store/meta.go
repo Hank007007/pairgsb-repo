@@ -64,8 +64,9 @@ func (m *Meta) Get(id string) (Record, error) {
 	return out, nil
 }
 
-// Update replaces the wrapped blob of an existing record.
-func (m *Meta) Update(id string, blob []byte) error {
+// Update replaces the wrapped blob and recorded KEK version of an existing
+// record. The blob and version move together as required by the rotation spec.
+func (m *Meta) Update(id string, blob []byte, kekVer int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, ok := m.records[id]
@@ -73,6 +74,7 @@ func (m *Meta) Update(id string, blob []byte) error {
 		return ErrNotFound
 	}
 	rec.Blob = append([]byte(nil), blob...)
+	rec.KekVer = kekVer
 	rec.UpdatedAt = m.now()
 	return nil
 }

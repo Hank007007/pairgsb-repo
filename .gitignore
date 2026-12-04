@@ -1,0 +1,29 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+proxident
+
+# Go test and build caches
+*.test
+*.out
+coverage.txt
+coverage.html
+profile.cov
+cpu.prof
+mem.prof
+
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Local scratch input
+.build.prompt.txt

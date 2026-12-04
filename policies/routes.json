@@ -1,0 +1,37 @@
+{
+  "rules": [
+    {
+      "id": "health-read",
+      "method": "GET",
+      "path": "/healthz",
+      "roles": [],
+      "effect": "allow"
+    },
+    {
+      "id": "orders-api",
+      "method": "GET",
+      "path": "/api/*",
+      "roles": ["viewer", "operator"],
+      "effect": "allow"
+    },
+    {
+      "id": "admin-deny",
+      "method": "GET",
+      "path": "/admin",
+      "effect": "deny"
+    },
+    {
+      "id": "api-admin-deny",
+      "method": "GET",
+      "path": "/api/admin",
+      "effect": "deny"
+    },
+    {
+      "id": "orders-write",
+      "method": "POST",
+      "path": "/api/orders",
+      "roles": ["operator"],
+      "effect": "allow"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 'use strict';
 
-const { renderCompiled, renderUnescaped } = require('../lib/render');
+const { renderCompiled } = require('../lib/render');
 const { getTemplate } = require('../lib/store');
 const { compileCached } = require('../lib/cache');
 
@@ -14,10 +14,6 @@ const { compileCached } = require('../lib/cache');
 function render(templateId, data = {}) {
   const record = getTemplate(templateId);
   const compiled = compileCached(templateId, record.source);
-
-  if (data && data.__safe) {
-    return renderUnescaped(compiled, data);
-  }
 
   return renderCompiled(compiled, data, { linkifyText: true });
 }

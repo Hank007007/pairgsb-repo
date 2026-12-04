@@ -1,32 +1,20 @@
 'use strict';
 
-const { renderCompiled, renderUnescaped } = require('../lib/render');
+const { renderCompiled } = require('../lib/render');
 const { getTemplate } = require('../lib/store');
 const { compileCached } = require('../lib/cache');
 
 /**
- * Email clients reject script targets in links. Everything else follows the
- * shared rendering path.
- */
-function emailUrlPolicy(url) {
-  return !/^javascript:/i.test(String(url));
-}
-
-/**
  * Render a template as an email body.
+ *
+ * Email follows the same compiler, escape functions and shared link policy
+ * as the page and preview entry points (docs/escaping-model.md section 8).
  */
 function render(templateId, data = {}) {
   const record = getTemplate(templateId);
   const compiled = compileCached(templateId, record.source);
 
-  if (data && data.__safe) {
-    return renderUnescaped(compiled, data);
-  }
-
-  return renderCompiled(compiled, data, {
-    linkifyText: true,
-    urlPolicy: emailUrlPolicy,
-  });
+  return renderCompiled(compiled, data, { linkifyText: true });
 }
 
-module.exports = { render, emailUrlPolicy };
+module.exports = { render };

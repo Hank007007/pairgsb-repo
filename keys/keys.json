@@ -1,0 +1,24 @@
+{
+  "issuer_keys": {
+    "idp-2026": {
+      "issuer": "https://idp.internal",
+      "secret": "idp-2026-hs256-shared-secret-6f2c9a1d"
+    },
+    "ci-2026": {
+      "issuer": "https://ci.internal",
+      "secret": "ci-2026-hs256-shared-secret-2b7e4f80"
+    },
+    "runner-2026": {
+      "issuer": "https://runner.internal",
+      "secret": "runner-2026-hs256-shared-secret-9d1a3c55"
+    },
+    "actchain-2026": {
+      "issuer": "https://actchain.internal",
+      "secret": "actchain-2026-hs256-signing-secret-0e8b5a72"
+    }
+  },
+  "signing": {
+    "kid": "actchain-2026",
+    "issuer": "https://actchain.internal"
+  }
+}

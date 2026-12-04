@@ -62,20 +62,35 @@ DENYLIST: frozenset[str] = frozenset({"_trace_id", "_source"})
 
 def is_core_field(key: str) -> bool:
     """Return whether *key* belongs to the core field set."""
-    return key not in DENYLIST
+    return key in CORE_FIELDS
 
 
 def core_fields(event: Mapping[str, Any]) -> dict[str, Any]:
     """Return the part of *event* that is emitted as top-level fields."""
-    return {key: value for key, value in event.items() if is_core_field(key)}
+    return {key: event[key] for key in CORE_FIELDS if key in event}
 
 
 def extra_of(event: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the ``extra`` mapping of *event* as a plain dict."""
+    """Return everything in *event* that is not a core field.
+
+    The explicit ``extra`` mapping is merged with any unknown top-level
+    keys.  Unknown keys therefore never become top-level fields of their
+    own, and the explicit ``extra`` mapping wins when a key occurs in both
+    places.
+    """
+    combined: dict[str, Any] = {}
+    for key, value in event.items():
+        if key in CORE_FIELDS or key == EXTRA_FIELD or key in DENYLIST:
+            continue
+        combined[key] = value
+
     value = event.get(EXTRA_FIELD)
     if isinstance(value, Mapping):
-        return dict(value)
-    return {}
+        for key, item in value.items():
+            if key in DENYLIST:
+                continue
+            combined[key] = item
+    return combined
 
 
 def normalize_severity(value: Any) -> str:

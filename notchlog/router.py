@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -51,5 +50,6 @@ class Router:
 
     def _write_debug(self, event: dict[str, Any]) -> None:
         path = self._debug_path or self.targets["jsonl"]["path"]
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.write(str(event) + "\n")
+        target = dict(self.targets.get("jsonl", {}))
+        target["path"] = path
+        jsonl.emit(event, target)

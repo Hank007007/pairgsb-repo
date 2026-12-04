@@ -3,12 +3,24 @@ import { dirname } from 'node:path';
 
 const REDACTED = '[redacted]';
 
-function redact(record) {
-  const output = {};
-  for (const [key, value] of Object.entries(record)) {
-    output[key] = key === 'secret' ? REDACTED : value;
+const SENSITIVE_KEY = /secret|password|passwd|pepper|credential|api[_-]?key|token|value/i;
+const SECRET_VALUE = /^sr_[a-z][a-z0-9]*_[a-z0-9]+(?:-[a-z0-9]+)*_[A-Za-z0-9]{16,}$/;
+
+function redactValue(value) {
+  if (Array.isArray(value)) return value.map((item) => redactValue(item));
+  if (value !== null && typeof value === 'object') {
+    const output = {};
+    for (const [key, child] of Object.entries(value)) {
+      output[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactValue(child);
+    }
+    return output;
   }
-  return output;
+  if (typeof value === 'string' && SECRET_VALUE.test(value)) return REDACTED;
+  return value;
+}
+
+function redact(record) {
+  return redactValue(record);
 }
 
 /**

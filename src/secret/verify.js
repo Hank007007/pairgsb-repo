@@ -26,6 +26,7 @@ export function verifySecret({
 
   const client = store.getClient(clientId);
   if (!client) return { ok: false, reason: 'unknown-client' };
+  if (client.status !== 'active') return { ok: false, reason: 'revoked' };
 
   const candidates = store
     .findVersionsByLookup(parsed.lookup)
@@ -34,7 +35,7 @@ export function verifySecret({
 
   expireRetiring(client, now, overlapMs);
 
-  const presented = store.hmac(parsed.lookup);
+  const presented = store.hmac(secret);
 
   for (const version of candidates) {
     if (version.status !== 'active' && version.status !== 'retiring') continue;

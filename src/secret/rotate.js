@@ -17,7 +17,8 @@ export function assertClientActive(client) {
 export function expireRetiring(client, now, overlapMs = DEFAULT_OVERLAP_MS) {
   for (const version of client.versions) {
     if (version.status !== 'retiring') continue;
-    if (now - client.createdAt >= overlapMs) {
+    const rotatedAt = version.rotatedAt ?? client.createdAt;
+    if (now - rotatedAt >= overlapMs) {
       version.status = 'expired';
     }
   }
@@ -37,11 +38,7 @@ export function expireRetiring(client, now, overlapMs = DEFAULT_OVERLAP_MS) {
  */
 export function rotate({ store, clientId, now = store.now(), audit = null }) {
   const client = store.getClient(clientId);
-  if (!client) {
-    const error = new Error('unknown client');
-    error.code = 'unknown_client';
-    throw error;
-  }
+  assertClientActive(client);
 
   const retired = client.versions.filter((version) => version.status === 'active');
   for (const version of retired) {
@@ -50,6 +47,7 @@ export function rotate({ store, clientId, now = store.now(), audit = null }) {
   }
 
   const issued = store.issueSecret(clientId);
+  store.cache?.invalidateClient?.(clientId);
 
   if (audit) {
     audit.record('secret.rotate', {

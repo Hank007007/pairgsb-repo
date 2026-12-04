@@ -140,7 +140,7 @@ export class HttpTransport {
    * @returns {Promise<unknown>} parsed response body
    */
   async request({ method = 'GET', path }) {
-    const headers = this.sign(method, path);
+    let headers = this.sign(method, path);
     this.logger({ event: 'broker.request', method, path });
     let result = await this.send(method, path, headers);
 
@@ -149,7 +149,15 @@ export class HttpTransport {
       if (typeof this.refreshToken !== 'function') {
         throw new AuthenticationError(`broker rejected credentials for ${path}`);
       }
-      await this.refreshToken();
+      try {
+        await this.refreshToken();
+      } catch (cause) {
+        throw new AuthenticationError(`token refresh failed for ${path}`, { cause });
+      }
+      // Rebuild the whole request from the current token: re-sign with the
+      // new token and a fresh timestamp. Reusing the first attempt's headers
+      // would replay the stale Authorization and signature (spec 5.2, design 4.2).
+      headers = this.sign(method, path);
       result = await this.send(method, path, headers);
     }
 

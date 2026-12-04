@@ -63,10 +63,34 @@ export class SecretCache {
     if (!entry) {
       return undefined;
     }
-    if (now - entry.fetchedAt >= this.ttl * 1000) {
+    if (this.isExpired(entry, now)) {
       return undefined;
     }
     return entry.value;
+  }
+
+  /**
+   * Effective lifetime in seconds for an entry. The ttl the broker attached
+   * to that entry wins; the client-wide default applies only when the entry
+   * carries no ttl of its own (docs/secret-broker.md 4.1, design 3.2).
+   *
+   * @param {{ttl?: number}} entry
+   * @returns {number}
+   */
+  effectiveTtlSeconds(entry) {
+    return typeof entry.ttl === 'number' ? entry.ttl : this.ttl;
+  }
+
+  /**
+   * Whether an entry has outlived its own ttl (falling back to the
+   * client-wide ttl when the entry has none).
+   *
+   * @param {{ttl?: number, fetchedAt: number}} entry
+   * @param {number} now
+   * @returns {boolean}
+   */
+  isExpired(entry, now) {
+    return now - entry.fetchedAt >= this.effectiveTtlSeconds(entry) * 1000;
   }
 
   /**
@@ -165,7 +189,7 @@ export class SecretCache {
     if (!entry) {
       return undefined;
     }
-    if (now - entry.fetchedAt >= this.ttl * 1000) {
+    if (this.isExpired(entry, now)) {
       return undefined;
     }
     this.entries.set(key, entry);

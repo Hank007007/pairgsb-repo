@@ -106,7 +106,7 @@ export class SecretClient {
    */
   async rotate(name) {
     const secret = await this.fetchSecret(name);
-    const key = `${this.tenant}:${name}`;
+    const key = cacheKey(this.tenant, name);
     await this.cache.set(key, secret);
     return secret.value;
   }

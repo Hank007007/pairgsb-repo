@@ -1,0 +1,10 @@
+node_modules/
+coverage/
+dist/
+build/
+.cache/
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+.build.prompt.txt

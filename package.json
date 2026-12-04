@@ -1,0 +1,14 @@
+{
+  "name": "editlock",
+  "version": "0.1.0",
+  "description": "Operation authorization layer for a collaborative document service",
+  "main": "src/index.js",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

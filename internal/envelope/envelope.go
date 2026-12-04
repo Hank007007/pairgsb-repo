@@ -40,6 +40,7 @@ type DecodeOptions struct {
 var (
 	ErrMissingKind       = errors.New("envelope: missing kind")
 	ErrMissingBody       = errors.New("envelope: missing body")
+	ErrMissingMember     = errors.New("envelope: missing required member")
 	ErrMalformedEnvelope = errors.New("envelope: malformed envelope")
 	ErrUnknownKind       = errors.New("envelope: no codec registered for kind")
 )

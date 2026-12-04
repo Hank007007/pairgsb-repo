@@ -46,11 +46,15 @@ type EnvelopeRef struct {
 
 // Seen records the envelope in the window and reports whether it was already
 // present. A true return means the caller should drop the envelope.
+//
+// The window key is the envelope's canonical digest (docs/intake-limits.md
+// §2.5), never the upstream business id: the same id may carry distinct
+// events with different bodies, while equal digests identify the same event.
 func (d *Dedup) Seen(env *EnvelopeRef) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	key := env.ID
+	key := env.Digest
 	if _, ok := d.members[key]; ok {
 		return true
 	}

@@ -49,12 +49,12 @@ func (b *Bus) Dedup() *Dedup { return b.dedup }
 
 // Submit runs one envelope through the intake pipeline.
 //
-// The order is: size gate, signature check, decode, digest, duplicate check.
+// The order follows docs/intake-limits.md §3: signature check first, then
+// strict parse with the depth/node/body-byte budgets, then canonical digest,
+// then the digest-keyed dedup window. The body byte ceiling is enforced while
+// walking the body inside Decode; the raw wire length is never substituted
+// for max_body_bytes (§2.3).
 func (b *Bus) Submit(raw []byte) (Receipt, error) {
-	if b.opts.MaxBodyBytes > 0 && len(raw) > b.opts.MaxBodyBytes {
-		return Receipt{}, ErrEnvelopeTooLarge
-	}
-
 	if err := b.verifySignature(raw); err != nil {
 		return Receipt{}, err
 	}

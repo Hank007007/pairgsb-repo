@@ -42,6 +42,12 @@ func NewRegistry() *Registry {
 }
 
 // Register adds an application codec.
+//
+// Kind names are case-sensitive (docs/envelope-format.md §4.1): "Order.Created"
+// and "order.created" are distinct keys. Registration of a kind occupied by a
+// built-in codec fails with ErrProtectedKind and leaves the built-in codec
+// untouched (§4.3). Re-registering an application kind replaces the previous
+// application codec, per DESIGN.md §4.
 func (r *Registry) Register(codec Codec) error {
 	if codec == nil {
 		return ErrNilCodec
@@ -52,6 +58,9 @@ func (r *Registry) Register(codec Codec) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if _, reserved := r.protected[kind]; reserved {
+		return ErrProtectedKind
+	}
 	r.codecs[kind] = codec
 	return nil
 }
@@ -88,8 +97,11 @@ func (r *Registry) Len() int {
 	return len(r.codecs)
 }
 
+// normalizeKind returns the exact registry key for a kind name. Kind is
+// case-sensitive, so no case folding is performed; only surrounding ASCII
+// whitespace is trimmed so a whitespace-only kind is reported as empty.
 func normalizeKind(kind string) string {
-	return lowerKind(trimSpace(kind))
+	return trimSpace(kind)
 }
 
 func trimSpace(s string) string {
@@ -102,18 +114,6 @@ func trimSpace(s string) string {
 		end--
 	}
 	return s[start:end]
-}
-
-func lowerKind(s string) string {
-	out := make([]byte, len(s))
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		out[i] = c
-	}
-	return string(out)
 }
 
 // decodeJSONObject is a small helper shared by the built-in codecs.

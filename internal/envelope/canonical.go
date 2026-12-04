@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
 )
 
 // Canonicalize renders an envelope into the stable byte form used for
@@ -13,17 +11,15 @@ import (
 //
 // Member names are emitted in sorted order with no insignificant whitespace.
 func Canonicalize(raw []byte) ([]byte, error) {
-	var value any
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrMalformedEnvelope, err)
+	tree, err := parseJSONTree(bytes.NewReader(raw), nil)
+	if err != nil {
+		return nil, err
 	}
 	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(value); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrMalformedEnvelope, err)
+	if err := writeCanonical(&buf, tree); err != nil {
+		return nil, err
 	}
-	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+	return buf.Bytes(), nil
 }
 
 // CanonicalDigest returns the lowercase hex SHA-256 of the canonical form.

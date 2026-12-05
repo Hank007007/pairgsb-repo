@@ -17,24 +17,36 @@ _CACHE = {}
 
 
 class Service:
-    """A service stack, cached by name."""
+    """A service stack, cached until one of its files changes."""
 
     def __init__(self, name, stack_dir="stacks"):
         self.name = name
         self.stack_dir = stack_dir
         self.loader = Loader(stack_dir)
-        self._entries = None
-        self._mtime = None
 
     def _load(self):
-        key = self.name
-        if key in _CACHE:
-            return _CACHE[key]
-        path = self.loader.resolve(key, self.stack_dir)
-        stack = self.loader.load(key, os.path.dirname(path))
+        key = (self.loader.root_dir, self.name)
+        cached = _CACHE.get(key)
+        if cached is not None:
+            signature, entries, paths = cached
+            if self._signature(paths) == signature:
+                return entries
+        path = self.loader.resolve(self.name, self.stack_dir)
+        stack = self.loader.load(self.name, os.path.dirname(path))
         entries = self.loader.flatten(stack)
-        _CACHE[key] = entries
+        signature = self._signature(self.loader.loaded_paths)
+        _CACHE[key] = (signature, entries, frozenset(self.loader.loaded_paths))
         return entries
+
+    @staticmethod
+    def _signature(paths):
+        signature = {}
+        for path in paths:
+            try:
+                signature[path] = os.path.getmtime(path)
+            except OSError:
+                signature[path] = None
+        return signature
 
     def entries(self):
         return self._load()
@@ -45,7 +57,7 @@ class Service:
             raise ConfigError("unknown phase %r" % (phase,))
         entries = self._load()
         ctx = Context(user=user, password=password)
-        return chain.run(entries, ctx, loader=self.loader)
+        return phases.run_phase(entries, ctx, phase, loader=self.loader)
 
 
 def authenticate(service, user, password=None, phase="auth", stack_dir="stacks"):

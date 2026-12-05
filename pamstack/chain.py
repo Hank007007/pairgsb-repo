@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import os
 
-from .codes import CODE_ACTION, PAM_SUCCESS, ConfigError
-from .loader import RefEntry
+from .codes import (
+    CODE_ACTION,
+    PAM_AUTH_ERR,
+    PAM_IGNORE,
+    PAM_SUCCESS,
+    ConfigError,
+    higher_priority,
+)
+from .loader import FlatEntry, RefEntry
 from .modules import REGISTRY
 
 
@@ -13,20 +20,49 @@ class Outcome:
     """Accumulates the result of one stack evaluation."""
 
     def __init__(self):
-        self.failure = PAM_SUCCESS
+        self.failure = None
+        self.had_success = False
 
     def record_failure(self, code):
-        self.failure = code
+        if self.failure is None or higher_priority(code, self.failure):
+            self.failure = code
+
+    def record_success(self):
+        self.had_success = True
+
+    def reset(self):
+        self.failure = None
+
+    def result(self):
+        if self.failure is not None:
+            return self.failure
+        if self.had_success:
+            return PAM_SUCCESS
+        return PAM_IGNORE
 
 
 def call_module(entry, ctx):
-    """Call the registered module for ``entry`` and return its result code."""
-    if entry.module == "include":
-        return PAM_SUCCESS
+    """Call the registered module for ``entry`` and return its result code.
+
+    Password-token arguments are handled here so a module is never handed an
+    empty placeholder for a missing token.
+    """
+    args = list(entry.args)
+    if "try_first_pass" in args:
+        if ctx.first_pass is None:
+            return PAM_IGNORE
+        ctx.presented_token = ctx.first_pass
+    elif "use_first_pass" in args:
+        if ctx.first_pass is None:
+            return PAM_AUTH_ERR
+        ctx.presented_token = ctx.first_pass
+    else:
+        ctx.presented_token = None
+
     func = REGISTRY.get(entry.module)
     if func is None:
         raise ConfigError("unknown module %r" % entry.module)
-    return func(ctx, list(entry.args))
+    return func(ctx, args)
 
 
 def _action_for(control, code):
@@ -39,84 +75,165 @@ def _action_for(control, code):
     return "bad"
 
 
-def _jump(entries, index, count):
-    """Return the index reached by advancing ``count`` source lines."""
-    origin = entries[index]
-    wanted = origin.line_no + count
+def _remaining_requisite(entries, index, phase):
+    """Whether a literal ``requisite`` entry still comes after ``index``."""
     for pos in range(index + 1, len(entries)):
-        if entries[pos].line_no >= wanted:
+        candidate = entries[pos]
+        if candidate.phase == phase and candidate.control == "requisite":
+            return True
+    return False
+
+
+def _jump(entries, index, count, phase):
+    """Advance ``count`` evaluated entries of ``phase`` after ``index``.
+
+    Jumps count entries after include expansion, not physical source lines.
+    Entries of other phases are skipped rather than counted.
+    """
+    skipped = 0
+    for pos in range(index + 1, len(entries)):
+        if entries[pos].phase != phase:
+            continue
+        if skipped == count:
             return pos
+        skipped += 1
     return None
+
+
+def _close_sessions(opened, ctx):
+    """Send ``close`` to opened session modules in reverse open order."""
+    for entry in reversed(opened):
+        close_entry = FlatEntry(
+            phase=entry.phase,
+            control=entry.control,
+            module=entry.module,
+            args=_close_args(entry.args),
+            origin=entry.origin,
+            line_no=entry.line_no,
+        )
+        call_module(close_entry, ctx)
+
+
+def _close_args(args):
+    args = list(args)
+    if "open" in args:
+        args[args.index("open")] = "close"
+        return args
+    return args + ["close"]
 
 
 def run(entries, ctx, loader=None, phase="auth"):
     """Evaluate the entries of ``phase`` and return the overall result."""
     outcome = Outcome()
+    opened = []
     index = 0
+    abort_result = None
     while index < len(entries):
         entry = entries[index]
+        if entry.phase != phase:
+            index += 1
+            continue
 
         if isinstance(entry, RefEntry):
-            if entry.phase != phase:
-                index += 1
-                continue
             result = _run_substack(entry, ctx, phase, loader)
         else:
-            if entry.phase != phase:
-                index += 1
-                continue
             result = call_module(entry, ctx)
 
-        if isinstance(entry.control, dict):
-            action = _action_for(entry.control, result)
+        if phase == "session" and result == PAM_SUCCESS and _requests_open(entry):
+            opened.append(entry)
+
+        control = entry.control
+        if isinstance(control, dict):
+            action = _action_for(control, result)
             if action == "done":
-                return PAM_SUCCESS
+                outcome.record_success()
+                abort_result = PAM_SUCCESS
+                break
             if action == "ignore":
                 index += 1
                 continue
             if action == "reset":
-                outcome = Outcome()
+                outcome.reset()
+                outcome.record_success()
                 index += 1
                 continue
             if isinstance(action, int):
-                target = _jump(entries, index, action)
+                target = _jump(entries, index, action, phase)
                 if target is None:
                     break
                 index = target
                 continue
             if action == "ok":
+                if result == PAM_IGNORE:
+                    index += 1
+                    continue
+                outcome.record_success()
+                index += 1
+                continue
+            if result == PAM_IGNORE:
+                index += 1
+                continue
+            outcome.record_failure(result)
+            index += 1
+            continue
+
+        if control == "required":
+            if result == PAM_IGNORE:
                 index += 1
                 continue
             if result != PAM_SUCCESS:
                 outcome.record_failure(result)
+            else:
+                outcome.record_success()
             index += 1
             continue
 
-        if entry.control == "required":
+        if control == "requisite":
+            if result == PAM_IGNORE:
+                index += 1
+                continue
             if result != PAM_SUCCESS:
                 outcome.record_failure(result)
+                abort_result = result
+                break
+            outcome.record_success()
             index += 1
             continue
 
-        if entry.control == "requisite":
-            if result != PAM_SUCCESS:
-                outcome.record_failure(result)
-            index += 1
-            continue
-
-        if entry.control == "sufficient":
+        if control == "sufficient":
             if result == PAM_SUCCESS:
-                return PAM_SUCCESS
+                outcome.record_success()
+                later_requisite = _remaining_requisite(entries, index, phase)
+                if (
+                    phase not in ("account", "session")
+                    and outcome.failure is None
+                    and not later_requisite
+                ):
+                    abort_result = PAM_SUCCESS
+                    break
+                index += 1
+                continue
+            if result != PAM_IGNORE:
+                outcome.record_failure(result)
             index += 1
             continue
 
-        if entry.control == "optional":
+        if control == "optional":
+            if result == PAM_SUCCESS:
+                outcome.record_success()
             index += 1
             continue
 
-        raise ConfigError("unknown control %r" % (entry.control,))
+        raise ConfigError("unknown control %r" % (control,))
 
-    return outcome.failure
+    if phase == "session":
+        _close_sessions(opened, ctx)
+    if abort_result is not None:
+        return abort_result
+    return outcome.result()
+
+def _requests_open(entry):
+    return isinstance(entry, FlatEntry) and "open" in entry.args
 
 
 def _run_substack(entry, ctx, phase, loader):
@@ -124,7 +241,7 @@ def _run_substack(entry, ctx, phase, loader):
         raise ConfigError("substack %r cannot be resolved" % entry.target)
     stack = loader.load(entry.target, os.path.dirname(entry.origin))
     flat = loader.flatten(stack)
-    return run_phase(flat, ctx, phase, loader=loader)
+    return run(flat, ctx, loader=loader, phase=phase)
 
 
 def run_phase(entries, ctx, phase, loader=None):

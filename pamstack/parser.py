@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .codes import KEYWORD_CONTROLS, PHASES, ConfigError
+from .codes import ACTION_CODE, ACTION_WORDS, KEYWORD_CONTROLS, PHASES, ConfigError
 
-ACTION_WORDS = ("ok", "done", "bad", "ignore", "reset")
-
-# Action names carried into the mapping produced by :func:`parse_control`.
-BRACKET_ACTIONS = ("success", "default")
+# Every action name allowed inside a bracketed control, including the
+# fallback ``default`` action.
+BRACKET_ACTION_NAMES = tuple(ACTION_CODE) + ("default",)
 
 
 @dataclass
@@ -36,9 +35,10 @@ class Entry:
 def logical_lines(text):
     """Yield ``(line_no, line)`` pairs, joining backslash continuations.
 
-    A physical line continues on the next one when it ends with a backslash
-    written directly after a non-space character. An indented continuation
-    line is not joined.
+    A physical line continues when its last non-whitespace character is a
+    backslash. The backslash and trailing whitespace are removed, leading
+    whitespace on the continuation line is discarded and the pieces are
+    joined with a single space.
     """
     physical = text.splitlines()
     index = 0
@@ -46,15 +46,13 @@ def logical_lines(text):
         line_no = index + 1
         current = physical[index]
         index += 1
-        while current.endswith("\\") and not current.endswith(" \\"):
-            current = current[:-1]
+        while current.rstrip().endswith("\\"):
+            current = current.rstrip()[:-1].rstrip()
             if index >= len(physical):
                 break
             following = physical[index]
             index += 1
-            if following[:1].isspace():
-                continue
-            current = current + following
+            current = current + " " + following.lstrip()
         yield line_no, current
 
 
@@ -71,31 +69,55 @@ def _gather_control(parts, start):
     return token, index
 
 
+def _parse_action_value(name, value, line_no):
+    if value in ACTION_WORDS:
+        if value == "ignore" and name == "ignore":
+            raise ConfigError(
+                "line %d: action %r cannot take value 'ignore'" % (line_no, name)
+            )
+        return value
+    if value.isdigit():
+        return int(value)
+    raise ConfigError(
+        "line %d: malformed action value %r" % (line_no, value)
+    )
+
+
 def parse_control(token, line_no=0):
     """Parse a control field into a keyword or an action mapping.
 
-    The bracket list may name any module result; only ``success`` and
-    ``default`` are kept in the mapping.
+    Every action name and value is validated. A bracket list that names
+    neither ``success`` nor ``default`` is a configuration error.
     """
     if token in KEYWORD_CONTROLS:
         return token
 
     if not token.startswith("["):
         raise ConfigError("line %d: unknown control %r" % (line_no, token))
+    if not token.endswith("]"):
+        raise ConfigError("line %d: unterminated bracketed control" % line_no)
 
-    body = token[1:-1] if token.endswith("]") else token[1:]
+    body = token[1:-1].strip()
+    if not body:
+        raise ConfigError("line %d: empty bracketed control" % line_no)
 
     actions = {}
     for piece in body.split():
         if "=" not in piece:
-            continue
+            raise ConfigError(
+                "line %d: malformed action %r" % (line_no, piece)
+            )
         name, value = piece.split("=", 1)
-        if name not in BRACKET_ACTIONS:
-            continue
-        if value in ACTION_WORDS:
-            actions[name] = value
-        elif value.isdigit():
-            actions[name] = int(value)
+        if name not in BRACKET_ACTION_NAMES:
+            raise ConfigError(
+                "line %d: unknown action %r" % (line_no, name)
+            )
+        actions[name] = _parse_action_value(name, value, line_no)
+
+    if "success" not in actions and "default" not in actions:
+        raise ConfigError(
+            "line %d: bracketed control needs 'success' or 'default'" % line_no
+        )
     return actions
 
 

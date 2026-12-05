@@ -44,6 +44,34 @@ CODE_ACTION = {code: name for name, code in ACTION_CODE.items()}
 
 ACTION_WORDS = ("ok", "done", "bad", "ignore", "reset")
 
+# Failure precedence, highest priority first (stack-semantics 7.1).
+FAILURE_PRECEDENCE = (
+    PAM_ABORT,
+    PAM_PERM_DENIED,
+    PAM_ACCT_EXPIRED,
+    PAM_AUTHINFO_UNAVAIL,
+    PAM_USER_UNKNOWN,
+    PAM_MAXTRIES,
+    PAM_AUTH_ERR,
+    PAM_CRED_INSUFFICIENT,
+    PAM_CRED_UNAVAIL,
+    PAM_CRED_EXPIRED,
+    PAM_SESSION_ERR,
+    PAM_TRY_AGAIN,
+)
+
+_FAILURE_RANK = {code: rank for rank, code in enumerate(FAILURE_PRECEDENCE)}
+
+
+def failure_rank(code):
+    """Priority rank of a failure code; unlisted codes rank below all listed."""
+    return _FAILURE_RANK.get(code, len(FAILURE_PRECEDENCE))
+
+
+def higher_priority(code, other):
+    """Return ``True`` when ``code`` outranks ``other`` as a failure."""
+    return failure_rank(code) < failure_rank(other)
+
 
 class ConfigError(Exception):
     """Raised when a stack file or a request cannot be understood."""

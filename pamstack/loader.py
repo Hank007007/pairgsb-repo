@@ -10,6 +10,9 @@ from .parser import logical_lines, parse_line
 
 STACK_SUFFIX = ".stack"
 
+# Levels below the service's top-level stack. Opening a 17th file is an error.
+MAX_NESTING = 16
+
 
 @dataclass
 class FlatEntry:
@@ -55,6 +58,7 @@ class Loader:
 
     def __init__(self, root_dir="stacks"):
         self.root_dir = os.path.abspath(root_dir)
+        self.loaded_paths = set()
 
     # -- path handling -------------------------------------------------
 
@@ -78,30 +82,57 @@ class Loader:
         return candidates[-1]
 
     def resolve_include(self, target, base_dir):
-        """Resolve an ``@include`` target to a path on disk."""
+        """Resolve an ``@include`` target relative to the including file."""
         if os.path.isabs(target):
             return target
-        candidate = os.path.join(os.getcwd(), target)
-        if not os.path.isfile(candidate) and not target.endswith(STACK_SUFFIX):
-            candidate = os.path.join(os.getcwd(), target + STACK_SUFFIX)
-        return candidate
+        name = target if target.endswith(STACK_SUFFIX) else target + STACK_SUFFIX
+        return os.path.join(base_dir, name)
+
+    def _require_file(self, path, description):
+        if not os.path.isfile(path):
+            raise ConfigError("%s target not found: %s" % (description, path))
+        try:
+            if not os.access(path, os.R_OK):
+                raise ConfigError("%s target not readable: %s" % (description, path))
+        except OSError as exc:
+            raise ConfigError(
+                "%s target unreadable: %s (%s)" % (description, path, exc)
+            )
 
     # -- loading -------------------------------------------------------
 
     def load(self, name, base_dir=None):
         """Load a stack file, splicing in its ``@include`` directives."""
-        path = self.resolve(name, base_dir)
+        path = os.path.abspath(self.resolve(name, base_dir))
+        return self._load_stack(path, depth=0, chain=())
+
+    def _load_stack(self, path, depth, chain):
+        if depth > MAX_NESTING:
+            raise ConfigError(
+                "stack nesting deeper than %d levels at %s" % (MAX_NESTING, path)
+            )
+        if path in chain:
+            raise ConfigError("include cycle detected at %s" % path)
+        self._require_file(path, "stack")
         text = read_text(path)
+        self.loaded_paths.add(path)
         base = os.path.dirname(path)
+        chain = chain + (path,)
         entries = []
         for line_no, line in logical_lines(text):
             stripped = line.strip()
             if not stripped or stripped.startswith("#"):
                 continue
             if stripped.startswith("@include"):
-                target = stripped.split(None, 1)[1].strip()
-                child_path = self.resolve_include(target, base)
-                child = self.load(child_path, os.path.dirname(child_path))
+                parts = stripped.split()
+                if len(parts) != 2:
+                    raise ConfigError(
+                        "line %d: @include takes exactly one argument" % line_no
+                    )
+                child_path = os.path.abspath(
+                    self.resolve_include(parts[1], base)
+                )
+                child = self._load_stack(child_path, depth + 1, chain)
                 entries.extend(child.entries)
                 continue
             item = parse_line(line, line_no, source=path)
@@ -112,19 +143,47 @@ class Loader:
     def flatten(self, stack):
         """Turn a loaded stack into the entry list the evaluator consumes.
 
-        A ``substack`` becomes a :class:`RefEntry`. Every other entry becomes
-        a :class:`FlatEntry`.
+        ``include`` splices the target's entries in place; a ``substack``
+        becomes a :class:`RefEntry`. Every other entry becomes a
+        :class:`FlatEntry`.
         """
+        return self._flatten_entries(stack.entries, depth=0, chain=())
+
+    def _flatten_entries(self, entries, depth, chain):
         flat = []
-        for item in stack.entries:
-            if item.module == "substack":
-                flat.append(RefEntry(
-                    phase=item.phase,
-                    control=item.control,
-                    target=item.args[0] if item.args else "",
-                    origin=item.source,
-                    line_no=item.line_no,
-                ))
+        for item in entries:
+            if item.module in ("include", "substack"):
+                if not item.args:
+                    raise ConfigError(
+                        "line %d: %s names no target"
+                        % (item.line_no, item.module)
+                    )
+                target = item.args[0]
+                path = os.path.abspath(
+                    self.resolve(target, os.path.dirname(item.source))
+                )
+                if path in chain:
+                    raise ConfigError("include cycle detected at %s" % path)
+                if depth + 1 > MAX_NESTING:
+                    raise ConfigError(
+                        "stack nesting deeper than %d levels at %s"
+                        % (MAX_NESTING, path)
+                    )
+                child_chain = chain + (path,)
+                child_stack = self._load_stack(path, depth + 1, chain)
+                child_flat = self._flatten_entries(
+                    child_stack.entries, depth + 1, child_chain
+                )
+                if item.module == "substack":
+                    flat.append(RefEntry(
+                        phase=item.phase,
+                        control=item.control,
+                        target=target,
+                        origin=item.source,
+                        line_no=item.line_no,
+                    ))
+                else:
+                    flat.extend(child_flat)
                 continue
             flat.append(FlatEntry(
                 phase=item.phase,

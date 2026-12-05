@@ -25,6 +25,7 @@ class Context:
         self.user = user
         self.password = password
         self.first_pass = password
+        self.presented_token = None
         self.calls = []
         self.session_ops = []
 
@@ -51,15 +52,15 @@ def pam_deny(ctx, args):
 
 def pam_unix(ctx, args):
     if _has(args, "use_first_pass") or _has(args, "try_first_pass"):
-        token = ctx.first_pass if ctx.first_pass is not None else ""
+        token = ctx.presented_token if ctx.presented_token is not None else ""
     else:
         token = ctx.password or ""
     if token in ("correct", "newpass"):
         ctx.record("pam_unix", PAM_SUCCESS)
         return PAM_SUCCESS
     if token == "":
-        ctx.record("pam_unix", PAM_SUCCESS, empty_token=True)
-        return PAM_SUCCESS
+        ctx.record("pam_unix", PAM_AUTH_ERR, empty_token=True)
+        return PAM_AUTH_ERR
     ctx.record("pam_unix", PAM_AUTH_ERR)
     return PAM_AUTH_ERR
 

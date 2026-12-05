@@ -3,6 +3,7 @@ package approval
 import (
 	"crypto/ed25519"
 	"sync"
+	"time"
 )
 
 // Roster is the set of identities that are currently allowed to approve.
@@ -54,7 +55,24 @@ func Satisfied(approvals []Approval, required int) bool {
 	if required <= 0 {
 		return false
 	}
-	return len(approvals) >= required
+	distinct := make(map[string]struct{}, len(approvals))
+	for _, a := range approvals {
+		distinct[a.Approver] = struct{}{}
+	}
+	return len(distinct) >= required
+}
+
+// KeepFresh drops approvals whose issuance time is no longer within the
+// validation window relative to now. The order of the surviving approvals is
+// preserved.
+func KeepFresh(approvals []Approval, now time.Time) []Approval {
+	kept := make([]Approval, 0, len(approvals))
+	for _, a := range approvals {
+		if now.Sub(a.IssuedAt) < ValidationWindow {
+			kept = append(kept, a)
+		}
+	}
+	return kept
 }
 
 // RevalidateRoster drops approvals whose signer is no longer on the roster.

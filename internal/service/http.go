@@ -3,6 +3,7 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -109,9 +110,28 @@ func (s *Server) handleSubmitApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid approval token")
 		return
 	}
+	// The caller identity comes from the authenticated mTLS connection, not
+	// from the self-reported token or request body. A token submitted by a
+	// different peer than its signer must never be recorded.
+	peer := authenticatedApprover(r)
+	if peer == "" {
+		writeError(w, http.StatusUnauthorized, "client identity required")
+		return
+	}
 	if err := s.cfg.Roster.VerifyApproval(tok, s.cfg.Now()); err != nil {
 		s.cfg.Logger.Printf("approval rejected for %q: %v", tok.Approver, err)
 		writeError(w, http.StatusForbidden, "approval rejected")
+		return
+	}
+	if tok.Approver != peer {
+		s.cfg.Logger.Printf("approval rejected: token approver %q does not match connection identity %q", tok.Approver, peer)
+		writeError(w, http.StatusForbidden, "submitter does not match approver")
+		return
+	}
+	// The credential binding is covered by the signature and must also match
+	// the resource named in the request; the body cannot retarget a token.
+	if req.CredentialID != tok.CredentialID || req.Version != tok.Version {
+		writeError(w, http.StatusBadRequest, "credential binding mismatch")
 		return
 	}
 	if _, err := s.cfg.Store.Version(tok.CredentialID, tok.Version); err != nil {
@@ -141,29 +161,50 @@ func (s *Server) handleUnseal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "id and version are required")
 		return
 	}
-	version, err := s.cfg.Store.Version(req.ID, req.Version)
-	if err != nil {
+	peer := authenticatedApprover(r)
+	if _, err := s.cfg.Store.Version(req.ID, req.Version); err != nil {
+		s.recordDeniedUnseal(peer, req.ID, req.Version, "unknown escrow version")
 		writeError(w, http.StatusNotFound, "unknown escrow version")
 		return
 	}
-	var approvals []approval.Approval
-	if s.cfg.Approvals != nil {
-		approvals = s.cfg.Approvals.List(req.ID, req.Version)
+	if s.cfg.Approvals == nil {
+		s.recordDeniedUnseal(peer, req.ID, req.Version, "approval store not configured")
+		writeError(w, http.StatusInternalServerError, "approval store not configured")
+		return
 	}
+	var approvals []approval.Approval
+	approvals = s.cfg.Approvals.List(req.ID, req.Version)
+	// Expired approvals never count, and membership is re-checked against the
+	// current roster at unseal time.
+	approvals = approval.KeepFresh(approvals, s.cfg.Now())
+	approvals = approval.RevalidateRoster(approvals, s.cfg.Roster)
 	if !approval.Satisfied(approvals, s.cfg.Required) {
 		s.cfg.Logger.Printf("unseal of %s#%d denied: quorum not met", req.ID, req.Version)
+		s.recordDeniedUnseal(peer, req.ID, req.Version, "quorum not met")
 		writeError(w, http.StatusForbidden, "quorum not met")
 		return
 	}
-	if version.State != escrow.StateSealed {
-		writeError(w, http.StatusConflict, "version already used")
+	// The check and the state transition are a single locked operation, so
+	// concurrent unseals cannot both succeed regardless of any query flags.
+	version, err := s.cfg.Store.Consume(req.ID, req.Version)
+	if err != nil {
+		if errors.Is(err, escrow.ErrAlreadyUsed) {
+			s.recordDeniedUnseal(peer, req.ID, req.Version, "version already used")
+			writeError(w, http.StatusConflict, "version already used")
+			return
+		}
+		s.recordDeniedUnseal(peer, req.ID, req.Version, "unknown escrow version")
+		writeError(w, http.StatusNotFound, "unknown escrow version")
 		return
 	}
-	if r.URL.Query().Get("consume") == "1" {
-		version.State = escrow.StateUsed
-	}
-	if err := audit.RecordUnseal(s.cfg.Audit, authenticatedApprover(r), req.ID, req.Version, version.Secret); err != nil {
+	if err := audit.RecordUnseal(s.cfg.Audit, peer, req.ID, req.Version, version.Secret); err != nil {
 		s.cfg.Logger.Printf("audit: %v", err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"credential": version.Secret})
+}
+
+func (s *Server) recordDeniedUnseal(actor, id string, version int, reason string) {
+	if err := audit.RecordUnsealDenied(s.cfg.Audit, actor, id, version, reason); err != nil {
+		s.cfg.Logger.Printf("audit: %v", err)
+	}
 }

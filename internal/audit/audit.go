@@ -89,9 +89,10 @@ func RecordApproval(s Sink, actor, id string, version int, requestID string) err
 	})
 }
 
-// RecordUnseal logs an attempt to unseal a version. On success the credential
-// is included in the details so operators can reconcile the record against
-// what was released.
+// RecordUnseal logs a successful unseal attempt. The released credential is
+// never written to the audit log: only identifying metadata is allowed. The
+// credential parameter is intentionally unused and accepted only to keep the
+// recorder's call sites explicit about what was released.
 func RecordUnseal(s Sink, actor, id string, version int, credential string) error {
 	return s.WriteEvent(Event{
 		Time:    time.Now().UTC(),
@@ -100,9 +101,19 @@ func RecordUnseal(s Sink, actor, id string, version int, credential string) erro
 		Target:  id,
 		Version: version,
 		Result:  "ok",
-		Details: Redact(map[string]any{
-			"credential": credential,
-			"method":     "break-glass",
-		}),
+	})
+}
+
+// RecordUnsealDenied logs an unseal attempt that was refused. reason records
+// why the request was rejected; no credential material is included.
+func RecordUnsealDenied(s Sink, actor, id string, version int, reason string) error {
+	return s.WriteEvent(Event{
+		Time:    time.Now().UTC(),
+		Action:  "escrow.unseal",
+		Actor:   actor,
+		Target:  id,
+		Version: version,
+		Result:  "denied",
+		Reason:  reason,
 	})
 }

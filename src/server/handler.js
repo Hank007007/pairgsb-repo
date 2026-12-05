@@ -114,20 +114,17 @@ export function createHandler(options) {
 
     const cnf = payload.cnf;
     if (!cnf || typeof cnf.jkt !== 'string') {
-      // Access tokens minted before binding was enforced do not carry a
-      // confirmation claim; they are served as ordinary bearer credentials.
-      return route?.({ payload, proof: verified, jkt: null }) ?? { status: 200 };
-    }
-
-    const presentedJwk = verified.jwk;
-    const declaredJkt = typeof presentedJwk.jkt === 'string'
-      ? presentedJwk.jkt
-      : jwkThumbprint(presentedJwk);
-    if (declaredJkt !== cnf.jkt) {
       throw new AuthError(codes.INVALID_TOKEN, 'cnf');
     }
 
-    return route?.({ payload, proof: verified, jkt: cnf.jkt }) ?? { status: 200 };
+    // Recompute the thumbprint of the key that actually verified the proof;
+    // any thumbprint the caller chose to put inside the JWK is not trusted.
+    const keyThumbprint = jwkThumbprint(verified.jwk);
+    if (keyThumbprint !== cnf.jkt) {
+      throw new AuthError(codes.INVALID_TOKEN, 'cnf');
+    }
+
+    return route?.({ payload, proof: verified, jkt: keyThumbprint }) ?? { status: 200 };
   }
 
   return { handle };

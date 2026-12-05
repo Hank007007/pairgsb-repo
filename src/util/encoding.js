@@ -69,3 +69,118 @@ export function decodeJwt(token) {
 export function sha256(value) {
   return createHash('sha256').update(value, 'utf8').digest();
 }
+
+const UNRESERVED = /[A-Za-z0-9\-._~]/;
+const DEFAULT_PORTS = { http: '80', https: '443' };
+
+/**
+ * Percent-decode every escape that names an unreserved character.
+ *
+ * @param {string} path
+ * @returns {string}
+ */
+function decodeUnreserved(path) {
+  return path.replace(/%([0-9A-Fa-f]{2})/g, (match, hex) => {
+    const char = String.fromCharCode(parseInt(hex, 16));
+    return UNRESERVED.test(char) ? char : match.toUpperCase();
+  });
+}
+
+/**
+ * Remove `.` and `..` dot segments from a path (RFC 3986 section 5.2.4).
+ *
+ * @param {string} path
+ * @returns {string}
+ */
+function removeDotSegments(path) {
+  const output = [];
+  let input = path;
+  while (input.length > 0) {
+    if (input.startsWith('../')) {
+      input = input.slice(3);
+    } else if (input.startsWith('./')) {
+      input = input.slice(2);
+    } else if (input.startsWith('/./')) {
+      input = `/${input.slice(3)}`;
+    } else if (input === '/.') {
+      input = '/';
+    } else if (input.startsWith('/../')) {
+      input = `/${input.slice(4)}`;
+      output.pop();
+    } else if (input === '/..') {
+      input = '/';
+      output.pop();
+    } else if (input === '.' || input === '..') {
+      input = '';
+    } else {
+      const slash = input.indexOf('/', input.startsWith('/') ? 1 : 0);
+      const segment = slash === -1 ? input : input.slice(0, slash);
+      output.push(segment);
+      input = slash === -1 ? '' : input.slice(slash);
+    }
+  }
+  return output.join('');
+}
+
+/**
+ * Normalize an HTTP URI for exact comparison.
+ *
+ * The scheme and host are lowercased, default ports are dropped, the path has
+ * unreserved percent-escapes decoded and dot segments removed, and the query is
+ * kept verbatim (an empty query counts as absent). See dpop-verification.md
+ * section 2.3.
+ *
+ * @param {string} uri
+ * @returns {{ scheme: string, host: string, port: string|null, path: string, query: string }}
+ */
+export function normalizeHttpUri(uri) {
+  if (typeof uri !== 'string') {
+    throw new TypeError('uri must be a string');
+  }
+  const match = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?$/.exec(uri);
+  if (!match) {
+    throw new Error('malformed_uri');
+  }
+  const [, rawScheme, authority, rawPath, rawQuery] = match;
+  const scheme = rawScheme.toLowerCase();
+
+  let host = authority;
+  let port = null;
+  const lastColon = authority.lastIndexOf(':');
+  if (lastColon !== -1 && !authority.slice(lastColon).includes(']')) {
+    host = authority.slice(0, lastColon);
+    port = authority.slice(lastColon + 1);
+  }
+  host = host.toLowerCase();
+  if (port !== null && DEFAULT_PORTS[scheme] === port) {
+    port = null;
+  }
+
+  const path = removeDotSegments(decodeUnreserved(rawPath.length > 0 ? rawPath : '/'));
+  const query = rawQuery === undefined || rawQuery.length === 0 ? '' : rawQuery;
+
+  return { scheme, host, port, path, query };
+}
+
+/**
+ * Report whether two HTTP URIs are equal after normalization.
+ *
+ * @param {string} presented
+ * @param {string} expected
+ * @returns {boolean}
+ */
+export function sameHttpUri(presented, expected) {
+  let left;
+  let right;
+  try {
+    left = normalizeHttpUri(presented);
+    right = normalizeHttpUri(expected);
+  } catch {
+    return false;
+  }
+  return left.scheme === right.scheme
+    && left.host === right.host
+    && left.port === right.port
+    && left.path === right.path
+    && left.query === right.query;
+}

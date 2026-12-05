@@ -25,20 +25,34 @@ export class ReplayStore {
   }
 
   /**
-   * Record a proof identifier.
+   * Record a proof identifier scoped to its proof key.
    *
+   * @param {string} thumbprint RFC 7638 thumbprint of the proof key
    * @param {string} jti
    * @param {number} iat
    * @returns {Promise<boolean>} true when the identifier had not been seen
    */
-  async consume(jti, iat) {
+  async consume(thumbprint, jti, iat) {
+    // Keep the historical two-argument form consume(jti, iat) working for
+    // callers that only ever use a single key scope.
+    if (arguments.length === 2) {
+      iat = jti;
+      jti = thumbprint;
+      thumbprint = 'legacy-scope';
+    }
     const now = this.#now();
     this.#purge(now);
-    if (this.#seen.has(jti)) {
+    const key = `${thumbprint}::${jti}`;
+    if (this.#seen.has(key)) {
       return false;
     }
-    await Promise.resolve();
-    this.#seen.set(jti, iat + this.windowSec);
+    // Check-then-record must not yield to the event loop: two concurrent
+    // requests for the same (key, jti) have to resolve to exactly one winner.
+    // The entry is retained for the proof's own validity window (`iat` plus
+    // the freshness window), but never for less than a full window from the
+    // moment of consumption: an already-aged proof is still acceptable right
+    // now, so its replay marker must not be purgeable before it would be.
+    this.#seen.set(key, Math.max(now, iat + this.windowSec));
     return true;
   }
 

@@ -84,6 +84,7 @@ export function makeAccessToken({
     exp: now + expiresIn,
     sub: 'client-1',
     scope: 'items.read',
+    cnf: { jkt: jwkThumbprint(key.publicJwk) },
     ...claims,
   };
   const fullHeader = {
@@ -110,8 +111,7 @@ function stripPrivate(jwk) {
  * @returns {string}
  */
 export function athFor(accessToken) {
-  const [header, payload] = accessToken.split('.');
-  return base64url(createHash('sha256').update(`${header}.${payload}`, 'utf8').digest());
+  return base64url(createHash('sha256').update(Buffer.from(accessToken, 'ascii')).digest());
 }
 
 /**

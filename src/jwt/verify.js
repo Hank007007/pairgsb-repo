@@ -1,8 +1,10 @@
-import { createHmac, verify as cryptoVerify } from 'node:crypto';
+import { verify as cryptoVerify } from 'node:crypto';
 import { decodeJwt } from '../util/encoding.js';
 import { AuthError, codes } from '../util/errors.js';
+import { ALLOWED_ALGS } from './jwks.js';
 
 const DEFAULT_LEEWAY_SEC = 60;
+const JKT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * Re-encode a raw JOSE ECDSA signature (r || s) as the DER sequence that
@@ -40,12 +42,6 @@ function rawEcdsaToDer(raw, size) {
  * @returns {boolean}
  */
 function checkSignature(alg, signingInput, signature, key) {
-  if (alg.startsWith('HS')) {
-    const digest = alg === 'HS256' ? 'sha256' : alg === 'HS384' ? 'sha384' : 'sha512';
-    const keyBytes = key.export({ type: 'spki', format: 'der' });
-    const expected = createHmac(digest, keyBytes).update(signingInput).digest();
-    return expected.length === signature.length && expected.equals(signature);
-  }
   const digest = alg.endsWith('256') ? 'sha256' : alg.endsWith('384') ? 'sha384' : 'sha512';
   if (alg.startsWith('ES')) {
     const size = alg.endsWith('256') ? 32 : alg.endsWith('384') ? 48 : 66;
@@ -105,6 +101,9 @@ export async function verifyAccessToken({
   if (typeof header.alg !== 'string') {
     throw new AuthError(codes.INVALID_TOKEN, 'missing_alg');
   }
+  if (!ALLOWED_ALGS.includes(header.alg)) {
+    throw new AuthError(codes.INVALID_TOKEN, 'alg_not_allowed');
+  }
   if (header.typ !== undefined && header.typ !== 'JWT' && header.typ !== 'at+jwt') {
     throw new AuthError(codes.INVALID_TOKEN, 'typ');
   }
@@ -143,6 +142,11 @@ export async function verifyAccessToken({
 
   if (payload.token_use && payload.token_use !== 'access') {
     throw new AuthError(codes.INVALID_TOKEN, 'token_use');
+  }
+
+  const cnf = payload.cnf;
+  if (!cnf || typeof cnf !== 'object' || typeof cnf.jkt !== 'string' || !JKT_PATTERN.test(cnf.jkt)) {
+    throw new AuthError(codes.INVALID_TOKEN, 'cnf');
   }
 
   const granted = parseScope(payload.scope);

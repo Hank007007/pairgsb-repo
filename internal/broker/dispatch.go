@@ -54,6 +54,9 @@ func (d *Dispatcher) Install(p *policy.Policy) {
 	p.Version = d.version
 	d.policy = p
 	d.mu.Unlock()
+	// Every entry was computed under an older policy version and is invalid
+	// the moment the version advances, including for long-lived sessions.
+	d.cache.Invalidate()
 }
 
 // PolicyVersion returns the version of the installed policy.
@@ -89,7 +92,10 @@ func (d *Dispatcher) Handle(sess *Session, req Request) Response {
 				At:      time.Now(),
 				Session: sess.ID(),
 				Action:  req.Action,
-				Subject: sess.Peer(),
+				// Resolution failed, so the full subject cannot be trusted.
+				// Record only the connection pid; the error carries why the
+				// identity could not be established (rules 7.1 and 7.2).
+				Subject: peer.Subject{Pid: sess.Pid()},
 				Allowed: false,
 				Reason:  err.Error(),
 			})
@@ -124,8 +130,13 @@ func (d *Dispatcher) authorize(sess *Session, action string) (policy.Decision, e
 		return policy.Decision{}, ErrNoPolicy
 	}
 
-	subj := sess.Peer()
+	subj, err := sess.currentSubject()
+	if err != nil {
+		return policy.Decision{}, err
+	}
+
 	key := Key(subj, action)
+	key.Version = p.Version
 	if dec, ok := d.cache.Lookup(key); ok {
 		return dec, nil
 	}

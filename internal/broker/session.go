@@ -4,7 +4,6 @@ import (
 	"sync"
 
 	"sockcustody/internal/peer"
-	"sockcustody/internal/policy"
 )
 
 // Session is the broker's view of one connected client. Connections are
@@ -60,26 +59,27 @@ func (s *Session) Close() {
 	s.closed = true
 }
 
-// currentSubject reads the peer's credentials from procfs now.
+// currentSubject re-resolves the peer from procfs as it exists now and
+// records the result as the session's current subject. The process may have
+// exec'd another program, changed its groups, or its pid may have been
+// recycled since the connection was accepted, so the identity always comes
+// from the current kernel/procfs view -- never from a subject captured at
+// setup time.
 func (s *Session) currentSubject() (peer.Subject, error) {
 	s.mu.Lock()
 	procs := s.procs
 	pid := s.subject.Pid
-	uid := s.subject.Uid
-	gid := s.subject.Gid
 	s.mu.Unlock()
 
-	return peer.Resolve(procs, pid, uid, gid)
-}
-
-// revalidate resolves the peer's credentials afresh from procfs and evaluates
-// action against them under p.
-func (s *Session) revalidate(p *policy.Policy, action string) (peer.Subject, policy.Decision, error) {
-	subj, err := s.currentSubject()
+	subj, err := peer.ResolveCurrent(procs, pid)
 	if err != nil {
-		return peer.Subject{}, policy.Decision{}, err
+		return peer.Subject{}, err
 	}
-	return subj, policy.Evaluate(p, action, subj), nil
+
+	s.mu.Lock()
+	s.subject = subj
+	s.mu.Unlock()
+	return subj, nil
 }
 
 func cloneSubject(s peer.Subject) peer.Subject {

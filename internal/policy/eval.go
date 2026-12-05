@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"sort"
+
 	"sockcustody/internal/peer"
 )
 
@@ -12,19 +14,32 @@ type Decision struct {
 	Version uint64
 }
 
-// Evaluate decides whether subj may perform action under p. Rules are
-// considered in the order the policy file lists them and the first applicable
-// rule decides the outcome.
+// Evaluate decides whether subj may perform action under p. Rules for the
+// action are ranked independently of file order: higher priority first, then
+// more subject conditions (specificity), then deny before allow at equal
+// priority and specificity, with the rule id as the final deterministic
+// tie-break. The first applicable rule in that ranking decides.
 func Evaluate(p *Policy, action string, subj peer.Subject) Decision {
 	if p == nil {
 		return Decision{Allowed: false}
 	}
 
 	dec := Decision{Version: p.Version}
-	for _, rule := range p.Rules {
-		if rule.Action != action {
-			continue
+	ranked := p.RulesFor(action)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		a, b := ranked[i], ranked[j]
+		if a.Priority != b.Priority {
+			return a.Priority > b.Priority
 		}
+		if aConditions, bConditions := a.Conditions(), b.Conditions(); aConditions != bConditions {
+			return aConditions > bConditions
+		}
+		if a.Allow != b.Allow {
+			return !a.Allow
+		}
+		return a.ID < b.ID
+	})
+	for _, rule := range ranked {
 		if !ruleApplies(rule, subj) {
 			continue
 		}

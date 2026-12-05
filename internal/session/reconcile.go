@@ -33,6 +33,16 @@ func Reconcile(s *Session) []string {
 	return defaultReconciler.Reconcile(s)
 }
 
+// EffectiveLabels returns the reconciled effective label set for s without
+// consulting any memoised cache. It is the pure reconciliation result used by
+// snapshots and callers that must not observe a cache keyed by session id.
+func EffectiveLabels(s *Session) []string {
+	if s == nil {
+		return nil
+	}
+	return reconcileLabels(s)
+}
+
 // Invalidate drops any memoised result for id from the process-wide cache.
 func Invalidate(id string) {
 	defaultReconciler.Invalidate(id)
@@ -47,10 +57,11 @@ func (r *Reconciler) Invalidate(id string) {
 
 // Reconcile returns the effective label set for s.
 //
-// The set is built from the identity-provider labels first, then the
-// operations-console grants. Grants that appear in the revocation list are
-// skipped. Tenant labels are applied in the order they are encountered so that
-// the most recent tenant wins.
+// The set is built per docs/reconcile.md section 2.2: start with the asserted
+// labels, subtract every label in the revocation list, then add every granted
+// label that is not itself revoked. The session's single tenant label is
+// always derived from Tenant, so switching tenant replaces rather than
+// accumulates tenant labels (section 3.1).
 func (r *Reconciler) Reconcile(s *Session) []string {
 	if s == nil {
 		return nil
@@ -74,12 +85,26 @@ func (r *Reconciler) Reconcile(s *Session) []string {
 }
 
 func reconcileLabels(s *Session) []string {
+	revoked := make(map[string]struct{}, len(s.Revoked))
+	for _, l := range s.Revoked {
+		revoked[l] = struct{}{}
+	}
+
 	var out []string
 	for _, l := range s.Asserted {
+		if isTenantLabel(l) {
+			continue
+		}
+		if _, isRevoked := revoked[l]; isRevoked {
+			continue
+		}
 		out = appendUnique(out, l)
 	}
 	for _, l := range s.Granted {
-		if contains(s.Revoked, l) {
+		if isTenantLabel(l) {
+			continue
+		}
+		if _, isRevoked := revoked[l]; isRevoked {
 			continue
 		}
 		out = appendUnique(out, l)
@@ -90,10 +115,14 @@ func reconcileLabels(s *Session) []string {
 	return out
 }
 
+func isTenantLabel(l string) bool {
+	return strings.HasPrefix(l, "tenant:")
+}
+
 // Tenant returns the single tenant label in labels, or "" when there is none.
 func Tenant(labels []string) string {
 	for _, l := range labels {
-		if strings.HasPrefix(l, "tenant:") {
+		if isTenantLabel(l) {
 			return strings.TrimPrefix(l, "tenant:")
 		}
 	}

@@ -13,13 +13,15 @@ const (
 // Expired reports whether s may still be used for a request arriving at now.
 //
 // A session has two independent deadlines: one measured from the most recent
-// activity and one measured from when the session was established.
+// activity and one measured from when the session was established. Either one
+// elapsing is enough; activity never extends the absolute deadline. See
+// docs/reconcile.md section 4.
 func Expired(s *Session, now time.Time) bool {
 	if s == nil {
 		return true
 	}
 	idleDeadline := s.LastSeenAt.Add(IdleTimeout)
-	absoluteDeadline := s.LastSeenAt.Add(AbsoluteTimeout)
+	absoluteDeadline := s.CreatedAt.Add(AbsoluteTimeout)
 	return !now.Before(idleDeadline) || !now.Before(absoluteDeadline)
 }
 
@@ -29,7 +31,12 @@ func Remaining(s *Session, now time.Time) time.Duration {
 	if s == nil {
 		return 0
 	}
-	d := s.LastSeenAt.Add(IdleTimeout).Sub(now)
+	idleRemaining := s.LastSeenAt.Add(IdleTimeout).Sub(now)
+	absoluteRemaining := s.CreatedAt.Add(AbsoluteTimeout).Sub(now)
+	d := idleRemaining
+	if absoluteRemaining < d {
+		d = absoluteRemaining
+	}
 	if d < 0 {
 		return 0
 	}

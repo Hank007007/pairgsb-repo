@@ -145,6 +145,7 @@ func (st *Store) Grant(id string, labels ...string) error {
 		s.Granted = appendUnique(s.Granted, l)
 	}
 	s.Version++
+	st.invalidateTokensLocked(s.ID)
 	return nil
 }
 
@@ -161,6 +162,7 @@ func (st *Store) Revoke(id string, labels ...string) error {
 		s.Revoked = appendUnique(s.Revoked, l)
 	}
 	s.Version++
+	st.invalidateTokensLocked(s.ID)
 	return nil
 }
 
@@ -175,6 +177,7 @@ func (st *Store) SetTenant(id, tenant string) error {
 	}
 	s.Tenant = tenant
 	s.Version++
+	st.invalidateTokensLocked(s.ID)
 	return nil
 }
 
@@ -211,7 +214,19 @@ func (st *Store) UpdateRole(id, role string) error {
 
 	s.Granted = granted
 	s.Revoked = revoked
+	s.Version++
+	st.invalidateTokensLocked(s.ID)
 	return nil
+}
+
+// invalidateTokensLocked drops every downstream token minted for the session.
+// Label and tenant changes take effect immediately, and tokens issued before
+// the change must not survive it (docs/reconcile.md section 5.3). The caller
+// must hold st.mu.
+func (st *Store) invalidateTokensLocked(id string) {
+	if st.tokens != nil {
+		st.tokens.RevokeForSession(id)
+	}
 }
 
 func roleLabels(lists ...[]string) []string {

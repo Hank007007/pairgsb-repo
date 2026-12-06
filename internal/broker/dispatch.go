@@ -47,13 +47,15 @@ func NewDispatcher(audit *AuditLog, cacheTTL time.Duration) *Dispatcher {
 	}
 }
 
-// Install replaces the policy and advances the policy version.
+// Install replaces the policy and advances the policy version. Decisions
+// computed under the previous version are invalidated.
 func (d *Dispatcher) Install(p *policy.Policy) {
 	d.mu.Lock()
 	d.version++
 	p.Version = d.version
 	d.policy = p
 	d.mu.Unlock()
+	d.cache.Invalidate()
 }
 
 // PolicyVersion returns the version of the installed policy.
@@ -124,8 +126,12 @@ func (d *Dispatcher) authorize(sess *Session, action string) (policy.Decision, e
 		return policy.Decision{}, ErrNoPolicy
 	}
 
-	subj := sess.Peer()
-	key := Key(subj, action)
+	subj, err := sess.currentSubject()
+	if err != nil {
+		return policy.Decision{}, err
+	}
+
+	key := Key(subj, action, p.Version)
 	if dec, ok := d.cache.Lookup(key); ok {
 		return dec, nil
 	}

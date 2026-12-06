@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"sort"
+
 	"sockcustody/internal/peer"
 )
 
@@ -12,15 +14,16 @@ type Decision struct {
 	Version uint64
 }
 
-// Evaluate decides whether subj may perform action under p. Rules are
-// considered in the order the policy file lists them and the first applicable
-// rule decides the outcome.
+// Evaluate decides whether subj may perform action under p. Applicable rules
+// are ranked by priority, then specificity, then deny-before-allow, and the
+// top-ranked rule decides the outcome; file order has no effect.
 func Evaluate(p *Policy, action string, subj peer.Subject) Decision {
 	if p == nil {
 		return Decision{Allowed: false}
 	}
 
 	dec := Decision{Version: p.Version}
+	var applicable []Rule
 	for _, rule := range p.Rules {
 		if rule.Action != action {
 			continue
@@ -28,13 +31,30 @@ func Evaluate(p *Policy, action string, subj peer.Subject) Decision {
 		if !ruleApplies(rule, subj) {
 			continue
 		}
-		dec.Matched = true
-		dec.RuleID = rule.ID
-		dec.Allowed = rule.Allow
+		applicable = append(applicable, rule)
+	}
+	if len(applicable) == 0 {
+		dec.Allowed = p.Default == Allow
 		return dec
 	}
 
-	dec.Allowed = p.Default == Allow
+	sort.SliceStable(applicable, func(i, j int) bool {
+		a, b := applicable[i], applicable[j]
+		if a.Priority != b.Priority {
+			return a.Priority > b.Priority
+		}
+		if ca, cb := a.Conditions(), b.Conditions(); ca != cb {
+			return ca > cb
+		}
+		if a.Allow != b.Allow {
+			return !a.Allow
+		}
+		return a.ID < b.ID
+	})
+
+	dec.Matched = true
+	dec.RuleID = applicable[0].ID
+	dec.Allowed = applicable[0].Allow
 	return dec
 }
 

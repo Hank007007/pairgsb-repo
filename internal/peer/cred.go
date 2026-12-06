@@ -25,10 +25,6 @@ type ProcFS interface {
 	ReadLink(name string) (string, error)
 }
 
-// maxGroups bounds how many supplementary groups are copied out of the
-// process status file.
-const maxGroups = 16
-
 // Resolve builds a Subject for pid from the credentials reported for the
 // connection plus the process files under /proc.
 func Resolve(procs ProcFS, pid int32, uid, gid uint32) (Subject, error) {
@@ -40,17 +36,48 @@ func Resolve(procs ProcFS, pid int32, uid, gid uint32) (Subject, error) {
 	}
 
 	base := "/proc/" + strconv.Itoa(int(pid))
-	subj := Subject{
-		Pid: pid,
-		Uid: uid,
-		Gid: gid,
+
+	uidMap, err := readIDMap(procs, base+"/uid_map")
+	if err != nil {
+		return Subject{}, err
+	}
+	gidMap, err := readIDMap(procs, base+"/gid_map")
+	if err != nil {
+		return Subject{}, err
+	}
+
+	mappedUid, ok := translateID(uidMap, uid)
+	if !ok {
+		return Subject{}, fmt.Errorf("peer: uid %d of pid %d has no host mapping", uid, pid)
+	}
+	mappedGid, ok := translateID(gidMap, gid)
+	if !ok {
+		return Subject{}, fmt.Errorf("peer: gid %d of pid %d has no host mapping", gid, pid)
 	}
 
 	status, err := procs.ReadFile(base + "/status")
 	if err != nil {
 		return Subject{}, fmt.Errorf("peer: read status for %d: %w", pid, err)
 	}
-	subj.Groups = parseGroups(status)
+	realUid, realGid, ok := parseStatusIDs(status)
+	if !ok {
+		return Subject{}, fmt.Errorf("peer: status for %d carries no uid/gid", pid)
+	}
+	if realUid != uid || realGid != gid {
+		return Subject{}, fmt.Errorf("peer: pid %d is now %d:%d, not the %d:%d the connection reported",
+			pid, realUid, realGid, uid, gid)
+	}
+	groups, err := mapGroups(gidMap, parseGroups(status))
+	if err != nil {
+		return Subject{}, fmt.Errorf("peer: pid %d: %w", pid, err)
+	}
+
+	subj := Subject{
+		Pid:    pid,
+		Uid:    mappedUid,
+		Gid:    mappedGid,
+		Groups: groups,
+	}
 
 	if exe, err := procs.ReadLink(base + "/exe"); err == nil {
 		subj.Exe = cleanExe(exe)
@@ -60,6 +87,82 @@ func Resolve(procs ProcFS, pid int32, uid, gid uint32) (Subject, error) {
 	}
 
 	return subj, nil
+}
+
+// idMap is one line of a uid_map/gid_map file: ids [inside, inside+count) in
+// the peer's namespace correspond to [outside, outside+count) in the
+// daemon's namespace.
+type idMap struct {
+	inside  uint64
+	outside uint64
+	count   uint64
+}
+
+func readIDMap(procs ProcFS, name string) ([]idMap, error) {
+	data, err := procs.ReadFile(name)
+	if err != nil {
+		return nil, fmt.Errorf("peer: read %s: %w", name, err)
+	}
+	return parseIDMap(data)
+}
+
+func parseIDMap(data []byte) ([]idMap, error) {
+	var maps []idMap
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if len(fields) != 3 {
+			return nil, fmt.Errorf("peer: malformed id map line %q", line)
+		}
+		var m idMap
+		for i, field := range fields {
+			n, err := strconv.ParseUint(field, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("peer: malformed id map line %q", line)
+			}
+			switch i {
+			case 0:
+				m.inside = n
+			case 1:
+				m.outside = n
+			case 2:
+				m.count = n
+			}
+		}
+		maps = append(maps, m)
+	}
+	if len(maps) == 0 {
+		return nil, errors.New("peer: empty id map")
+	}
+	return maps, nil
+}
+
+// translateID maps a peer-namespace id into the daemon's namespace using the
+// first mapping line whose range covers it.
+func translateID(maps []idMap, id uint32) (uint32, bool) {
+	for _, m := range maps {
+		if uint64(id) >= m.inside && uint64(id)-m.inside < m.count {
+			return uint32(m.outside + (uint64(id) - m.inside)), true
+		}
+	}
+	return 0, false
+}
+
+// mapGroups translates the supplementary group list into the daemon's
+// namespace. A group with no mapping has no host meaning; because a partial
+// group list is not the peer, resolution fails rather than dropping it.
+func mapGroups(maps []idMap, groups []uint32) ([]uint32, error) {
+	mapped := make([]uint32, 0, len(groups))
+	for _, g := range groups {
+		m, ok := translateID(maps, g)
+		if !ok {
+			return nil, fmt.Errorf("group %d has no host mapping", g)
+		}
+		mapped = append(mapped, m)
+	}
+	return mapped, nil
 }
 
 func parseGroups(status []byte) []uint32 {
@@ -78,10 +181,36 @@ func parseGroups(status []byte) []uint32 {
 		}
 		break
 	}
-	if len(groups) > maxGroups {
-		groups = groups[:maxGroups]
-	}
 	return groups
+}
+
+// parseStatusIDs extracts the real uid and gid from a status file body. The
+// ids are expressed in the peer's own user namespace, like the credentials
+// reported for the connection.
+func parseStatusIDs(status []byte) (uid, gid uint32, ok bool) {
+	var haveUid, haveGid bool
+	for _, line := range strings.Split(string(status), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		var n uint64
+		var err error
+		switch fields[0] {
+		case "Uid:":
+			n, err = strconv.ParseUint(fields[1], 10, 32)
+			uid, haveUid = uint32(n), true
+		case "Gid:":
+			n, err = strconv.ParseUint(fields[1], 10, 32)
+			gid, haveGid = uint32(n), true
+		default:
+			continue
+		}
+		if err != nil {
+			return 0, 0, false
+		}
+	}
+	return uid, gid, haveUid && haveGid
 }
 
 func cleanExe(target string) string {

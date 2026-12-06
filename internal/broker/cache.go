@@ -1,6 +1,8 @@
 package broker
 
 import (
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -8,10 +10,17 @@ import (
 	"sockcustody/internal/policy"
 )
 
-// CacheKey identifies a decision that can be reused.
+// CacheKey identifies a decision that can be reused. Two requests may share
+// an entry only when the policy version, the action, and every field of the
+// evaluated subject are identical.
 type CacheKey struct {
-	Uid    uint32
-	Action string
+	Version uint64
+	Uid     uint32
+	Gid     uint32
+	Groups  string
+	Exe     string
+	Cgroup  string
+	Action  string
 }
 
 // Cache stores previously computed decisions.
@@ -38,9 +47,29 @@ func NewCache(ttl time.Duration) *Cache {
 	}
 }
 
-// Key builds the key under which a decision for subj and action is stored.
-func Key(subj peer.Subject, action string) CacheKey {
-	return CacheKey{Uid: subj.Uid, Action: action}
+// Key builds the key under which a decision for subj and action is stored
+// under the given policy version.
+func Key(subj peer.Subject, action string, version uint64) CacheKey {
+	return CacheKey{
+		Version: version,
+		Uid:     subj.Uid,
+		Gid:     subj.Gid,
+		Groups:  groupsKey(subj.Groups),
+		Exe:     subj.Exe,
+		Cgroup:  subj.Cgroup,
+		Action:  action,
+	}
+}
+
+func groupsKey(groups []uint32) string {
+	var b strings.Builder
+	for i, g := range groups {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.FormatUint(uint64(g), 10))
+	}
+	return b.String()
 }
 
 // Lookup returns a cached decision when one exists and is fresh.

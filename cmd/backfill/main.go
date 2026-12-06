@@ -16,6 +16,7 @@ import (
 	"os"
 	"strings"
 
+	"foldlatch.example/ident/internal/naming"
 	"foldlatch.example/ident/internal/store"
 )
 
@@ -27,13 +28,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, "backfill:", err)
 		os.Exit(1)
 	}
-}
-
-// oldNormalize reproduces the normalization used by the index before the
-// current key format was introduced.
-func oldNormalize(s string) string {
-	s = strings.TrimSpace(s)
-	return strings.ToLower(s)
 }
 
 func run(path string, out io.Writer) error {
@@ -49,10 +43,16 @@ func run(path string, out io.Writer) error {
 			continue
 		}
 		local, domain := acc.Local, acc.Domain
-		if local == "" && domain == "" {
-			local, domain, _ = strings.Cut(oldKey, "@")
+		if local == "" || domain == "" {
+			keyLocal, keyDomain, _ := strings.Cut(oldKey, "@")
+			if local == "" {
+				local = keyLocal
+			}
+			if domain == "" {
+				domain = keyDomain
+			}
 		}
-		newKey := oldNormalize(local) + "@" + oldNormalize(domain)
+		newKey := naming.LookupKey(local, domain)
 		if newKey == oldKey {
 			continue
 		}

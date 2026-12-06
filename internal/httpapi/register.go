@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"foldlatch.example/ident/internal/naming"
 	"foldlatch.example/ident/internal/store"
@@ -25,12 +24,12 @@ func (s *Server) Register(req registerRequest, partners []string) (int, any) {
 		return http.StatusUnprocessableEntity, errorBody{Error: "reserved", Detail: "handle is reserved"}
 	}
 
-	local, domain, err := splitEmail(req.Email)
+	email, err := naming.ValidateEmail(req.Email, partners)
 	if err != nil {
+		if errors.Is(err, naming.ErrEmailDomainNotAllowed) {
+			return http.StatusUnprocessableEntity, errorBody{Error: "domain_not_allowed", Detail: err.Error()}
+		}
 		return http.StatusUnprocessableEntity, errorBody{Error: "invalid", Detail: err.Error()}
-	}
-	if err := naming.ValidateEmailDomain(domain, partners); err != nil {
-		return http.StatusUnprocessableEntity, errorBody{Error: "domain_not_allowed", Detail: err.Error()}
 	}
 
 	acc := &store.Account{
@@ -39,7 +38,7 @@ func (s *Server) Register(req registerRequest, partners []string) (int, any) {
 		Domain:      naming.AccountDomain,
 		Handle:      naming.NormalizeHandle(handle),
 		DisplayName: req.DisplayName,
-		Email:       local + "@" + naming.CanonicalDomain(domain),
+		Email:       email,
 	}
 	if err := s.Store.Put(acc); err != nil {
 		if errors.Is(err, store.ErrExists) {
@@ -55,19 +54,4 @@ func (s *Server) Register(req registerRequest, partners []string) (int, any) {
 		Key:     acc.Key,
 		Display: acc.DisplayName,
 	}
-}
-
-// splitEmail splits an address into local part and domain.
-func splitEmail(email string) (string, string, error) {
-	if strings.Count(email, "@") != 1 {
-		return "", "", errors.New("email must contain exactly one @")
-	}
-	local, domain, _ := strings.Cut(email, "@")
-	if local == "" {
-		return "", "", errors.New("email local part must not be empty")
-	}
-	if domain == "" {
-		return "", "", errors.New("email domain must not be empty")
-	}
-	return local, domain, nil
 }

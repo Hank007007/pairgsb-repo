@@ -1,8 +1,8 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
-	"strings"
 
 	"foldlatch.example/ident/internal/naming"
 	"foldlatch.example/ident/internal/store"
@@ -23,20 +23,30 @@ type inviteResponse struct {
 // Invite implements partner invitations. An invitation may carry a proposed
 // handle; when it does, the handle is held for the invitee until acceptance.
 func (s *Server) Invite(req inviteRequest, partners []string) (int, any) {
-	if err := validateEmailLoosely(req.Email); err != nil {
+	email, err := naming.ValidateEmail(req.Email, partners)
+	if err != nil {
+		if errors.Is(err, naming.ErrEmailDomainNotAllowed) {
+			return http.StatusUnprocessableEntity, errorBody{Error: "domain_not_allowed", Detail: err.Error()}
+		}
 		return http.StatusUnprocessableEntity, errorBody{Error: "invalid", Detail: err.Error()}
 	}
 	handle := ""
 	if req.Handle != "" {
-		if err := validateInviteHandle(req.Handle); err != nil {
+		if err := naming.ValidateHandle(req.Handle); err != nil {
 			return http.StatusUnprocessableEntity, errorBody{Error: "invalid", Detail: err.Error()}
 		}
+		if naming.IsReserved(req.Handle) {
+			return http.StatusUnprocessableEntity, errorBody{Error: "reserved", Detail: "handle is reserved"}
+		}
 		handle = naming.NormalizeHandle(req.Handle)
+		if handle == "" {
+			return http.StatusUnprocessableEntity, errorBody{Error: "invalid", Detail: "handle must not be empty"}
+		}
 	}
 
 	inv := s.Store.AddInvite(&store.Invite{
 		Email:      req.Email,
-		Normalized: strings.ToLower(req.Email),
+		Normalized: email,
 		Handle:     handle,
 	})
 	return http.StatusCreated, inviteResponse{
@@ -46,35 +56,3 @@ func (s *Server) Invite(req inviteRequest, partners []string) (int, any) {
 		Status: inv.Status,
 	}
 }
-
-// validateEmailLoosely checks that an address is shaped like an email. The
-// partner allowlist is applied when the invitation is accepted.
-func validateEmailLoosely(email string) error {
-	email = strings.TrimSpace(email)
-	if !strings.Contains(email, "@") {
-		return errBadEmail
-	}
-	return nil
-}
-
-// validateInviteHandle checks the shape of a proposed handle for an
-// invitation.
-func validateInviteHandle(handle string) error {
-	if strings.TrimSpace(handle) == "" {
-		return errEmptyHandle
-	}
-	if len([]rune(handle)) > naming.MaxHandleRunes {
-		return errHandleTooLong
-	}
-	return nil
-}
-
-type inviteError string
-
-func (e inviteError) Error() string { return string(e) }
-
-const (
-	errBadEmail      inviteError = "email address is not well formed"
-	errEmptyHandle   inviteError = "handle must not be empty"
-	errHandleTooLong inviteError = "handle is too long"
-)

@@ -15,6 +15,7 @@ type fileState struct {
 // empty store.
 func LoadFile(path string) (*Store, error) {
 	s := New()
+	s.path = path
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -36,7 +37,6 @@ func LoadFile(path string) (*Store, error) {
 		cp := *acc
 		s.accounts[cp.Key] = &cp
 	}
-	s.path = path
 	return s, nil
 }
 

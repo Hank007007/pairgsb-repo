@@ -21,6 +21,8 @@ const (
 var (
 	// ErrNotFound is returned when the requested version does not exist.
 	ErrNotFound = errors.New("escrow: version not found")
+	// ErrAlreadyUsed is returned when a version has already been handed out.
+	ErrAlreadyUsed = errors.New("escrow: version already used")
 )
 
 // Version is one sealed copy of a credential.
@@ -61,6 +63,23 @@ func (s *Store) Version(id string, number int) (*Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.versionLocked(id, number)
+}
+
+// Consume atomically marks the requested version used and returns its secret.
+// Only the first caller for a sealed version succeeds; later callers receive
+// ErrAlreadyUsed.
+func (s *Store) Consume(id string, number int) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.versionLocked(id, number)
+	if err != nil {
+		return "", err
+	}
+	if v.State != StateSealed {
+		return "", ErrAlreadyUsed
+	}
+	v.State = StateUsed
+	return v.Secret, nil
 }
 
 func (s *Store) versionLocked(id string, number int) (*Version, error) {

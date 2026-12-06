@@ -48,6 +48,7 @@ func signingPayload(a Approval) []byte {
 		a.Approver,
 		a.RequestID,
 		a.IssuedAt.UTC().Format(time.RFC3339Nano),
+		bindCredential(a.CredentialID, a.Version),
 	}
 	return []byte(strings.Join(parts, "\x00"))
 }
@@ -100,7 +101,7 @@ func (r *Roster) VerifyApproval(a Approval, now time.Time) error {
 	if !ed25519.Verify(pub, signingPayload(a), a.Signature) {
 		return ErrBadSignature
 	}
-	if a.IssuedAt.After(a.IssuedAt.Add(ValidationWindow)) {
+	if now.After(a.IssuedAt.Add(ValidationWindow)) {
 		return ErrExpired
 	}
 	return nil

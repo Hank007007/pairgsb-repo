@@ -50,18 +50,42 @@ func (s *FileSink) WriteEvent(ev Event) error {
 	return s.enc.Encode(ev)
 }
 
-// Redact returns a copy of m with values for sensitive keys replaced.
+// Redact returns a copy of m with values for sensitive keys replaced. Nested
+// maps and slices are walked so secrets cannot survive at any level.
 func Redact(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
-		switch k {
-		case "password", "token":
+		if isSensitiveKey(k) {
 			out[k] = "[redacted]"
-		default:
-			out[k] = v
+			continue
 		}
+		out[k] = redactValue(v)
 	}
 	return out
+}
+
+func isSensitiveKey(k string) bool {
+	switch k {
+	case "password", "token", "secret", "credential", "private_key", "privatekey":
+		return true
+	default:
+		return false
+	}
+}
+
+func redactValue(v any) any {
+	switch value := v.(type) {
+	case map[string]any:
+		return Redact(value)
+	case []any:
+		out := make([]any, len(value))
+		for i, item := range value {
+			out[i] = redactValue(item)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 // RecordSeal logs a successful seal operation.
@@ -89,10 +113,9 @@ func RecordApproval(s Sink, actor, id string, version int, requestID string) err
 	})
 }
 
-// RecordUnseal logs an attempt to unseal a version. On success the credential
-// is included in the details so operators can reconcile the record against
-// what was released.
-func RecordUnseal(s Sink, actor, id string, version int, credential string) error {
+// RecordUnseal logs a successful attempt to unseal a version. The credential
+// itself is never written to the audit log.
+func RecordUnseal(s Sink, actor, id string, version int, _ string) error {
 	return s.WriteEvent(Event{
 		Time:    time.Now().UTC(),
 		Action:  "escrow.unseal",
@@ -101,8 +124,20 @@ func RecordUnseal(s Sink, actor, id string, version int, credential string) erro
 		Version: version,
 		Result:  "ok",
 		Details: Redact(map[string]any{
-			"credential": credential,
-			"method":     "break-glass",
+			"method": "break-glass",
 		}),
+	})
+}
+
+// RecordUnsealRejected logs a denied attempt to unseal a version.
+func RecordUnsealRejected(s Sink, actor, id string, version int, reason string) error {
+	return s.WriteEvent(Event{
+		Time:    time.Now().UTC(),
+		Action:  "escrow.unseal",
+		Actor:   actor,
+		Target:  id,
+		Version: version,
+		Result:  "rejected",
+		Reason:  reason,
 	})
 }

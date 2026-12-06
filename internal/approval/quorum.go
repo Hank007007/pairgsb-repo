@@ -54,7 +54,17 @@ func Satisfied(approvals []Approval, required int) bool {
 	if required <= 0 {
 		return false
 	}
-	return len(approvals) >= required
+	seen := make(map[string]struct{}, len(approvals))
+	for _, a := range approvals {
+		if a.Approver == "" {
+			continue
+		}
+		seen[a.Approver] = struct{}{}
+		if len(seen) >= required {
+			return true
+		}
+	}
+	return false
 }
 
 // RevalidateRoster drops approvals whose signer is no longer on the roster.

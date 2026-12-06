@@ -3,6 +3,7 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -114,6 +115,18 @@ func (s *Server) handleSubmitApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "approval rejected")
 		return
 	}
+	actor := authenticatedApprover(r)
+	if actor == "" || actor != tok.Approver {
+		s.cfg.Logger.Printf("approval rejected: client %q does not match approver %q", actor, tok.Approver)
+		writeError(w, http.StatusForbidden, "approval rejected")
+		return
+	}
+	if req.CredentialID != tok.CredentialID || req.Version != tok.Version {
+		s.cfg.Logger.Printf("approval rejected: request binding %s#%d does not match token %s#%d",
+			req.CredentialID, req.Version, tok.CredentialID, tok.Version)
+		writeError(w, http.StatusBadRequest, "approval does not match escrow binding")
+		return
+	}
 	if _, err := s.cfg.Store.Version(tok.CredentialID, tok.Version); err != nil {
 		writeError(w, http.StatusNotFound, "unknown escrow version")
 		return
@@ -136,13 +149,15 @@ type unsealRequest struct {
 }
 
 func (s *Server) handleUnseal(w http.ResponseWriter, r *http.Request) {
+	actor := authenticatedApprover(r)
 	var req unsealRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == "" || req.Version <= 0 {
+		s.recordUnsealRejected(actor, req.ID, req.Version, "invalid request")
 		writeError(w, http.StatusBadRequest, "id and version are required")
 		return
 	}
-	version, err := s.cfg.Store.Version(req.ID, req.Version)
-	if err != nil {
+	if _, err := s.cfg.Store.Version(req.ID, req.Version); err != nil {
+		s.recordUnsealRejected(actor, req.ID, req.Version, "unknown escrow version")
 		writeError(w, http.StatusNotFound, "unknown escrow version")
 		return
 	}
@@ -150,20 +165,45 @@ func (s *Server) handleUnseal(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Approvals != nil {
 		approvals = s.cfg.Approvals.List(req.ID, req.Version)
 	}
-	if !approval.Satisfied(approvals, s.cfg.Required) {
+	now := s.cfg.Now()
+	valid := make([]approval.Approval, 0, len(approvals))
+	for _, a := range approvals {
+		if err := s.cfg.Roster.VerifyApproval(a, now); err != nil {
+			continue
+		}
+		valid = append(valid, a)
+	}
+	if !approval.Satisfied(valid, s.cfg.Required) {
 		s.cfg.Logger.Printf("unseal of %s#%d denied: quorum not met", req.ID, req.Version)
+		s.recordUnsealRejected(actor, req.ID, req.Version, "quorum not met")
 		writeError(w, http.StatusForbidden, "quorum not met")
 		return
 	}
-	if version.State != escrow.StateSealed {
-		writeError(w, http.StatusConflict, "version already used")
+	secret, err := s.cfg.Store.Consume(req.ID, req.Version)
+	if err != nil {
+		switch {
+		case errors.Is(err, escrow.ErrAlreadyUsed):
+			s.recordUnsealRejected(actor, req.ID, req.Version, "version already used")
+			writeError(w, http.StatusConflict, "version already used")
+		default:
+			s.recordUnsealRejected(actor, req.ID, req.Version, "unknown escrow version")
+			writeError(w, http.StatusNotFound, "unknown escrow version")
+		}
 		return
 	}
-	if r.URL.Query().Get("consume") == "1" {
-		version.State = escrow.StateUsed
+	if s.cfg.Audit != nil {
+		if err := audit.RecordUnseal(s.cfg.Audit, actor, req.ID, req.Version, ""); err != nil {
+			s.cfg.Logger.Printf("audit: %v", err)
+		}
 	}
-	if err := audit.RecordUnseal(s.cfg.Audit, authenticatedApprover(r), req.ID, req.Version, version.Secret); err != nil {
+	writeJSON(w, http.StatusOK, map[string]any{"credential": secret})
+}
+
+func (s *Server) recordUnsealRejected(actor, id string, version int, reason string) {
+	if s.cfg.Audit == nil {
+		return
+	}
+	if err := audit.RecordUnsealRejected(s.cfg.Audit, actor, id, version, reason); err != nil {
 		s.cfg.Logger.Printf("audit: %v", err)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"credential": version.Secret})
 }

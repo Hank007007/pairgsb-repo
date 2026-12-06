@@ -1,21 +1,26 @@
 import { createPublicKey, timingSafeEqual, verify as cryptoVerify } from 'node:crypto';
-import { decodeJwt, fromBase64url, sha256 } from '../util/encoding.js';
+import { base64url, decodeJwt, sha256 } from '../util/encoding.js';
 import { AuthError, codes } from '../util/errors.js';
 import { jwkThumbprint } from './thumbprint.js';
+import { ALLOWED_ALGS, jwkCanVerifyAlg } from '../util/algorithms.js';
+import { sameHttpUri } from '../util/uri.js';
 
 const DEFAULT_MAX_AGE_SEC = 300;
 const DEFAULT_CLOCK_SKEW_SEC = 60;
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'k'];
+const JKT_OR_ATH_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
- * The `ath` value a proof should carry for an access token.
+ * The `ath` value a proof should carry for an access token: the unpadded
+ * base64url SHA-256 digest of the complete token exactly as presented in
+ * the Authorization header (`header.payload.signature`). Hashing only the
+ * first two segments would not bind the signature.
  *
  * @param {string} accessToken
- * @returns {Buffer}
+ * @returns {string}
  */
 function accessTokenHash(accessToken) {
-  const [header, payload] = accessToken.split('.');
-  return sha256(`${header}.${payload}`);
+  return base64url(sha256(accessToken));
 }
 
 /**
@@ -53,15 +58,15 @@ function rawEcdsaToDer(raw, size) {
  * @returns {boolean}
  */
 function checkSignature(alg, signingInput, signature, key) {
-  if (alg.startsWith('HS')) {
-    return false;
-  }
   const digest = alg.endsWith('256') ? 'sha256' : alg.endsWith('384') ? 'sha384' : 'sha512';
   if (alg.startsWith('ES')) {
     const size = alg.endsWith('256') ? 32 : alg.endsWith('384') ? 48 : 66;
     return cryptoVerify(digest, Buffer.from(signingInput, 'utf8'), { key, dsaEncoding: 'der' }, rawEcdsaToDer(signature, size));
   }
-  return cryptoVerify(digest, Buffer.from(signingInput, 'utf8'), { key }, signature);
+  const options = alg.startsWith('PS')
+    ? { key, padding: 6, saltLength: Number(alg.slice(2)) / 8 }
+    : { key };
+  return cryptoVerify(digest, Buffer.from(signingInput, 'utf8'), options, signature);
 }
 
 /**
@@ -114,14 +119,23 @@ export async function verifyProof({
   if (typeof header.alg !== 'string') {
     throw new AuthError(codes.INVALID_PROOF, 'alg');
   }
+  if (!ALLOWED_ALGS.includes(header.alg)) {
+    throw new AuthError(codes.INVALID_PROOF, 'alg');
+  }
   const jwk = header.jwk;
   if (!jwk || typeof jwk !== 'object') {
     throw new AuthError(codes.INVALID_PROOF, 'jwk');
+  }
+  if (jwk.kty === 'oct') {
+    throw new AuthError(codes.INVALID_PROOF, 'symmetric_jwk');
   }
   for (const member of PRIVATE_MEMBERS) {
     if (member in jwk) {
       throw new AuthError(codes.INVALID_PROOF, 'private_key');
     }
+  }
+  if (!jwkCanVerifyAlg(jwk, header.alg)) {
+    throw new AuthError(codes.INVALID_PROOF, 'alg_key_mismatch');
   }
 
   let key;
@@ -141,11 +155,15 @@ export async function verifyProof({
     throw new AuthError(codes.INVALID_PROOF, 'signature');
   }
 
-  if (typeof payload.htm !== 'string' || payload.htm.toLowerCase() !== method.toLowerCase()) {
+  // htm is compared case-sensitively against the method being served;
+  // `get` must not match `GET` (dpop-verification.md 2.4).
+  if (typeof payload.htm !== 'string' || payload.htm !== method) {
     throw new AuthError(codes.INVALID_PROOF, 'htm');
   }
 
-  if (typeof payload.htu !== 'string' || !payload.htu.startsWith(url)) {
+  // Exact equality after the shared normalization; prefix/substring and
+  // dropped-query comparisons are not acceptable (dpop-verification.md 2.3).
+  if (typeof payload.htu !== 'string' || !sameHttpUri(payload.htu, url)) {
     throw new AuthError(codes.INVALID_PROOF, 'htu');
   }
 
@@ -153,7 +171,7 @@ export async function verifyProof({
     throw new AuthError(codes.INVALID_PROOF, 'iat');
   }
   const now = Math.floor(Date.now() / 1000);
-  if (payload.iat < now - maxAgeSec) {
+  if (payload.iat < now - maxAgeSec || payload.iat > now + clockSkewSec) {
     throw new AuthError(codes.INVALID_PROOF, 'iat');
   }
 
@@ -161,21 +179,15 @@ export async function verifyProof({
     throw new AuthError(codes.INVALID_PROOF, 'jti');
   }
 
-  if (typeof payload.ath !== 'string' || !/^[A-Za-z0-9_-]+$/.test(payload.ath)) {
+  if (typeof payload.ath !== 'string' || !JKT_OR_ATH_PATTERN.test(payload.ath)) {
     throw new AuthError(codes.INVALID_PROOF, 'ath');
   }
-  const expectedAth = accessTokenHash(accessToken);
-  let presentedAth;
-  try {
-    presentedAth = fromBase64url(payload.ath);
-  } catch {
-    throw new AuthError(codes.INVALID_PROOF, 'ath');
-  }
-  if (!safeEqual(expectedAth.toString('hex'), presentedAth.toString('hex'))) {
+  if (!safeEqual(accessTokenHash(accessToken), payload.ath)) {
     throw new AuthError(codes.INVALID_PROOF, 'ath');
   }
 
-  const fresh = await replay.consume(payload.jti, payload.iat);
+  const thumbprint = jwkThumbprint(jwk);
+  const fresh = await replay.consume(thumbprint, payload.jti, payload.iat, maxAgeSec);
   if (!fresh) {
     throw new AuthError(codes.INVALID_PROOF, 'replay');
   }
@@ -184,6 +196,6 @@ export async function verifyProof({
     header,
     payload,
     jwk,
-    thumbprint: jwkThumbprint(jwk),
+    thumbprint,
   };
 }

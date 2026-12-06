@@ -1,6 +1,7 @@
-import { createHmac, verify as cryptoVerify } from 'node:crypto';
+import { verify as cryptoVerify } from 'node:crypto';
 import { decodeJwt } from '../util/encoding.js';
 import { AuthError, codes } from '../util/errors.js';
+import { ALLOWED_ALGS } from './jwks.js';
 
 const DEFAULT_LEEWAY_SEC = 60;
 
@@ -40,12 +41,6 @@ function rawEcdsaToDer(raw, size) {
  * @returns {boolean}
  */
 function checkSignature(alg, signingInput, signature, key) {
-  if (alg.startsWith('HS')) {
-    const digest = alg === 'HS256' ? 'sha256' : alg === 'HS384' ? 'sha384' : 'sha512';
-    const keyBytes = key.export({ type: 'spki', format: 'der' });
-    const expected = createHmac(digest, keyBytes).update(signingInput).digest();
-    return expected.length === signature.length && expected.equals(signature);
-  }
   const digest = alg.endsWith('256') ? 'sha256' : alg.endsWith('384') ? 'sha384' : 'sha512';
   if (alg.startsWith('ES')) {
     const size = alg.endsWith('256') ? 32 : alg.endsWith('384') ? 48 : 66;
@@ -104,6 +99,12 @@ export async function verifyAccessToken({
 
   if (typeof header.alg !== 'string') {
     throw new AuthError(codes.INVALID_TOKEN, 'missing_alg');
+  }
+  // The declared algorithm must be one of the fixed asymmetric allowlist.
+  // In particular HS* / none are rejected before any key lookup: JWKS keys
+  // are public, so an HMAC path would let anyone mint accepted tokens.
+  if (!ALLOWED_ALGS.includes(header.alg)) {
+    throw new AuthError(codes.INVALID_TOKEN, 'alg_not_allowed');
   }
   if (header.typ !== undefined && header.typ !== 'JWT' && header.typ !== 'at+jwt') {
     throw new AuthError(codes.INVALID_TOKEN, 'typ');

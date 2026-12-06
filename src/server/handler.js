@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { createJwksClient } from '../jwt/jwks.js';
 import { verifyAccessToken } from '../jwt/verify.js';
 import { verifyProof } from '../dpop/verify.js';
@@ -6,6 +7,7 @@ import { jwkThumbprint } from '../dpop/thumbprint.js';
 import { AuthError, codes } from '../util/errors.js';
 
 const MAX_PROOF_BYTES = 8 * 1024;
+const JKT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * Extract the access token from an Authorization header.
@@ -102,6 +104,15 @@ export function createHandler(options) {
       jwks,
     });
 
+    // The token must be DPoP-bound (token-validation.md 4.1): there is no
+    // bearer fallback, and the claim syntax is fixed by section 4.2. This
+    // is a token claim, so validate it before spending replay state on the
+    // proof.
+    const tokenJkt = readCnfJkt(payload.cnf);
+    if (tokenJkt === undefined) {
+      throw new AuthError(codes.INVALID_TOKEN, 'cnf');
+    }
+
     const verified = await verifyProof({
       proof,
       method,
@@ -112,23 +123,47 @@ export function createHandler(options) {
       clockSkewSec,
     });
 
-    const cnf = payload.cnf;
-    if (!cnf || typeof cnf.jkt !== 'string') {
-      // Access tokens minted before binding was enforced do not carry a
-      // confirmation claim; they are served as ordinary bearer credentials.
-      return route?.({ payload, proof: verified, jkt: null }) ?? { status: 200 };
-    }
-
-    const presentedJwk = verified.jwk;
-    const declaredJkt = typeof presentedJwk.jkt === 'string'
-      ? presentedJwk.jkt
-      : jwkThumbprint(presentedJwk);
-    if (declaredJkt !== cnf.jkt) {
+    // Bind to the key that actually verified the proof. The thumbprint is
+    // recomputed canonically from that key; a `jkt` member planted inside
+    // the proof's own JWK is request-supplied data and is never trusted
+    // (dpop-verification.md 3.3, 4.2).
+    const proofJkt = jwkThumbprint(verified.jwk);
+    if (!timingSafeEqualString(proofJkt, tokenJkt)) {
       throw new AuthError(codes.INVALID_TOKEN, 'cnf');
     }
 
-    return route?.({ payload, proof: verified, jkt: cnf.jkt }) ?? { status: 200 };
+    return route?.({ payload, proof: verified, jkt: proofJkt }) ?? { status: 200 };
   }
 
   return { handle };
+}
+
+/**
+ * Extract and validate `cnf.jkt` from a token payload.
+ *
+ * @param {unknown} cnf
+ * @returns {string|undefined} the validated thumbprint, or undefined when absent/malformed
+ */
+function readCnfJkt(cnf) {
+  if (!cnf || typeof cnf !== 'object' || Array.isArray(cnf)) {
+    return undefined;
+  }
+  const jkt = cnf.jkt;
+  return typeof jkt === 'string' && JKT_PATTERN.test(jkt) ? jkt : undefined;
+}
+
+/**
+ * Constant-time exact string comparison for the thumbprint binding.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
+ */
+function timingSafeEqualString(a, b) {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  if (left.length !== right.length) {
+    return false;
+  }
+  return timingSafeEqual(left, right);
 }

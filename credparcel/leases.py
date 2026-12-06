@@ -73,9 +73,24 @@ def renew(
 
     new_expiry = max(lease.expires_at, now + requested_ttl)
 
+    ceiling = lease.issued_at + policy.role_for(lease.role).max_ttl
+    if new_expiry > ceiling:
+        raise LeaseError(
+            "ttl_exceeds_ceiling",
+            f"renewal of lease {lease.lease_id!r} would expire at {new_expiry.isoformat()} "
+            f"beyond the role ceiling {ceiling.isoformat()}",
+        )
+
     scopes = lease.scopes
     if requested_scopes is not None:
-        scopes = scopes | frozenset(requested_scopes)
+        requested = frozenset(requested_scopes)
+        if not requested <= lease.scopes:
+            raise LeaseError(
+                "scope_widening",
+                f"renewal of lease {lease.lease_id!r} requests scopes it does not hold: "
+                f"{sorted(requested - lease.scopes)}",
+            )
+        scopes = lease.scopes & requested
 
     return replace(
         lease,

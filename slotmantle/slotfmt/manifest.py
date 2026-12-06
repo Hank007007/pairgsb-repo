@@ -38,7 +38,9 @@ def digest_payload(manifest: Mapping[str, Any]) -> dict[str, Any]:
 def compute_digest(manifest: Mapping[str, Any]) -> str:
     """Compute the ``sha256:`` digest for *manifest*."""
     payload = digest_payload(manifest)
-    encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
     return DIGEST_PREFIX + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
@@ -78,6 +80,21 @@ def load(
             raise ManifestFormatError(f"manifest is not valid JSON: {exc}") from exc
     if not isinstance(manifest, dict):
         raise ManifestFormatError("manifest must be a JSON object")
-    if strict and not verify(manifest):
-        raise ManifestIntegrityError(f"manifest digest mismatch: {path}")
+    if strict:
+        if not verify(manifest):
+            raise ManifestIntegrityError(f"manifest digest mismatch: {path}")
+        _validate_slots(manifest)
     return manifest
+
+
+def _validate_slots(manifest: Mapping[str, Any]) -> None:
+    """Check the slot section of *manifest*, raising on malformed entries."""
+    from .slots import SlotFormatError, collect
+
+    raw_slots = manifest.get("slots", [])
+    if not isinstance(raw_slots, list):
+        raise ManifestFormatError("manifest slots must be an array")
+    try:
+        collect(raw_slots)
+    except SlotFormatError as exc:
+        raise ManifestFormatError(str(exc)) from exc

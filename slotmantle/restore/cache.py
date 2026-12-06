@@ -53,12 +53,26 @@ class MasterKeyCache:
             self._order.remove(key)
         self._order.append(key)
 
-    def latest_for_archive(self, archive_id: str) -> Optional[CacheEntry]:
-        """Return the most recently stored entry for *archive_id*, if any."""
+    def get_for_manifest(
+        self, archive_id: str, manifest_digest: str
+    ) -> Optional[CacheEntry]:
+        """Return an entry for *archive_id* tied to *manifest_digest*, if any."""
         for key in reversed(self._order):
-            if key[0] == archive_id:
+            if key[0] == archive_id and key[1] == manifest_digest:
                 return self._entries[key]
         return None
+
+    def invalidate_stale(self, archive_id: str, manifest_digest: str) -> int:
+        """Drop entries for *archive_id* not tied to *manifest_digest*."""
+        doomed = [
+            key
+            for key in self._order
+            if key[0] == archive_id and key[1] != manifest_digest
+        ]
+        for key in doomed:
+            del self._entries[key]
+            self._order.remove(key)
+        return len(doomed)
 
     def invalidate_archive(self, archive_id: str) -> int:
         """Drop every entry belonging to *archive_id*; return how many went."""

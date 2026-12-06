@@ -27,7 +27,7 @@ def parse_slot(raw: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(slot_type, str) or not slot_type:
         raise SlotFormatError(f"slot {slot_id!r} is missing a type")
     slot: dict[str, Any] = {}
-    for field in ("id", "type", "salt", "ciphertext"):
+    for field in ("id", "type", "kdf", "salt", "ciphertext"):
         if field in raw:
             slot[field] = raw[field]
     return slot
@@ -38,6 +38,8 @@ def collect(raw_slots: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]
     slots: dict[str, dict[str, Any]] = {}
     for raw in raw_slots:
         slot = parse_slot(raw)
+        if slot["id"] in slots:
+            raise DuplicateSlotError(f"duplicate slot id: {slot['id']!r}")
         slots[slot["id"]] = slot
     return slots
 

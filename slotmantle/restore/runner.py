@@ -46,7 +46,8 @@ class Runner:
         passphrase: str | None,
     ) -> tuple[bytes, str]:
         archive_id = str(manifest["archive_id"])
-        cached = self.cache.latest_for_archive(archive_id)
+        digest = manifest_mod.compute_digest(manifest)
+        cached = self.cache.get_for_manifest(archive_id, digest)
         if cached is not None:
             return cached.master_key, cached.slot_id
         result = unwrap_master(
@@ -55,9 +56,10 @@ class Runner:
             recovery=self.recovery,
             passphrase=passphrase,
         )
+        self.cache.invalidate_stale(archive_id, digest)
         self.cache.put(
             archive_id,
-            manifest_mod.compute_digest(manifest),
+            digest,
             result.slot_id,
             result.master_key,
         )
@@ -66,7 +68,7 @@ class Runner:
     def plan(
         self, manifest_path: str | os.PathLike[str], *, passphrase: str | None = None
     ) -> RestorePlan:
-        manifest = manifest_mod.load(manifest_path, strict=False)
+        manifest = manifest_mod.load(manifest_path)
         archive_id = str(manifest["archive_id"])
         master_key, slot_id = self._unwrap(manifest, passphrase=passphrase)
         return RestorePlan(archive_id, slot_id, master_key)
@@ -78,7 +80,7 @@ class Runner:
         *,
         passphrase: str | None = None,
     ) -> str:
-        manifest = manifest_mod.load(manifest_path, strict=False)
+        manifest = manifest_mod.load(manifest_path)
         archive_id = str(manifest["archive_id"])
         master_key, _slot_id = self._unwrap(manifest, passphrase=passphrase)
         payload = self.store.read(archive_id, master_key)

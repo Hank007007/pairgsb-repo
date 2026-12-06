@@ -23,6 +23,7 @@ class Parsed:
     params: dict[str, int]
     salt: bytes
     digest: bytes
+    key_id: str = ""
 
 
 def _b64encode(raw: bytes) -> str:
@@ -49,26 +50,56 @@ def _parse_scrypt_params(field: str) -> dict[str, int]:
     return {"ln": ln, "r": r, "p": p}
 
 
+def _parse_iterations(field: str) -> dict[str, int]:
+    try:
+        iterations = int(field)
+    except ValueError as exc:
+        raise ValueError("iterations must be an integer") from exc
+    if iterations < 0:
+        raise ValueError("iterations must be non-negative")
+    return {"iterations": iterations}
+
+
+def _parse_legacy_digest_field(field: str) -> tuple[str, bytes]:
+    parts = field.split(":")
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        raise ValueError("historical digest field must be <key_id>:<digest>")
+    return parts[0], _b64decode(parts[1])
+
+
 def parse_hash(value: str) -> Parsed:
     """Parse a stored hash value into a :class:`Parsed`."""
     if not isinstance(value, str):
         raise ValueError("stored hash must be a string")
     fields = value.split("$")
-    if len(fields) != 5:
-        raise ValueError("unsupported stored hash layout")
-    algo = fields[0]
-    if algo != CURRENT_ALGO:
-        raise ValueError(f"unsupported algorithm {algo!r}")
-    params = _parse_scrypt_params(fields[1])
-    salt = _b64decode(fields[2])
-    digest = _b64decode(fields[3])
-    return Parsed(algo=algo, params=params, salt=salt, digest=digest)
+    if len(fields) == 5 and fields[0] == CURRENT_ALGO:
+        params = _parse_scrypt_params(fields[1])
+        salt = _b64decode(fields[2])
+        digest = _b64decode(fields[3])
+        key_id = fields[4]
+        if not key_id:
+            raise ValueError("key id is missing")
+        return Parsed(
+            algo=CURRENT_ALGO, params=params, salt=salt, digest=digest, key_id=key_id
+        )
+    if len(fields) == 4 and fields[0] == LEGACY_ALGO:
+        params = _parse_iterations(fields[1])
+        salt = _b64decode(fields[2])
+        key_id, digest = _parse_legacy_digest_field(fields[3])
+        return Parsed(
+            algo=LEGACY_ALGO, params=params, salt=salt, digest=digest, key_id=key_id
+        )
+    if len(fields) in (4, 5):
+        raise ValueError(f"unsupported algorithm {fields[0]!r}")
+    raise ValueError("unsupported stored hash layout")
 
 
-def serialize(parsed: Parsed, key_id: str) -> str:
+def serialize(parsed: Parsed, key_id: str | None = None) -> str:
     """Render ``parsed`` as a current-layout stored value."""
     from passreforge.login import policy as policy_mod
 
+    if key_id is None:
+        key_id = parsed.key_id
     if not policy_mod.DEFAULT_POLICY.minimum_ok(parsed.params):
         raise ValueError("parameters are below the policy floor")
     if not key_id:
@@ -150,4 +181,7 @@ def make_hash(
     digest = derive(algo, params, salt, password, pepper)
     if algo != CURRENT_ALGO:
         raise ValueError(f"cannot serialize algorithm {algo!r}")
-    return serialize(Parsed(algo=algo, params=dict(params), salt=salt, digest=digest), key_id)
+    parsed = Parsed(
+        algo=algo, params=dict(params), salt=salt, digest=digest, key_id=key_id
+    )
+    return serialize(parsed, key_id)

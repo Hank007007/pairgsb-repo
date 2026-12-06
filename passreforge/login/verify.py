@@ -7,6 +7,7 @@ from enum import Enum
 
 from passreforge.hashfmt import format as hashformat
 from passreforge.hashfmt.pepper import Keyring
+from passreforge.login import migrate
 from passreforge.login import policy as policy_mod
 
 # The maximum ln accepted by the scrypt layer of the standard library.
@@ -49,12 +50,26 @@ def verify_password(
         raise ValueError("a keyring is required")
     try:
         parsed = hashformat.parse_hash(stored)
-        pepper = keyring.get(None)
+    except ValueError:
+        return AuthResult(ok=False, outcome=Outcome.FORMAT_ERROR)
+    try:
+        if parsed.algo == hashformat.CURRENT_ALGO and parsed.params["ln"] > MAX_LN:
+            return AuthResult(ok=False, outcome=Outcome.INTERNAL_ERROR)
+        pepper = keyring.get(parsed.key_id)
         actual = hashformat.derive(
             parsed.algo, parsed.params, parsed.salt, password, pepper
         )
-        if actual == parsed.digest:
-            return AuthResult(ok=True, outcome=Outcome.OK)
-        return AuthResult(ok=False, outcome=Outcome.MISMATCH)
     except Exception:
+        return AuthResult(ok=False, outcome=Outcome.INTERNAL_ERROR)
+    if not hashformat.matches(parsed.digest, actual):
         return AuthResult(ok=False, outcome=Outcome.MISMATCH)
+    needs_upgrade = migrate.needs_rehash(parsed, policy, keyring)
+    upgraded = (
+        migrate.upgrade(parsed, password, policy, keyring) if needs_upgrade else None
+    )
+    return AuthResult(
+        ok=True,
+        outcome=Outcome.OK,
+        needs_upgrade=needs_upgrade,
+        upgraded=upgraded,
+    )

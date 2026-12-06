@@ -18,8 +18,10 @@ class Keyring:
 
     def get(self, version: str | None) -> bytes:
         """Return the pepper secret for ``version``."""
-        if version is None or version not in self.keys:
-            return self.keys[self.current]
+        if version is None:
+            raise PepperError("no pepper key id was provided")
+        if version not in self.keys:
+            raise PepperError(f"unknown pepper key id {version!r}")
         return self.keys[version]
 
     def add(self, version: str, secret: bytes, *, make_current: bool = False) -> None:

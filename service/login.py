@@ -82,10 +82,17 @@ class LoginService:
 
         if result.ok:
             self.store.set_failed_attempts(username, 0)
-            return LoginResponse(ok=True, status=200, reason="ok")
+            upgraded = False
+            if result.needs_upgrade and result.upgraded is not None:
+                self.store.save_hash(username, result.upgraded)
+                upgraded = True
+            return LoginResponse(ok=True, status=200, reason="ok", upgraded=upgraded)
 
         if result.outcome is Outcome.MISMATCH:
             self.store.set_failed_attempts(username, record.failed_attempts + 1)
             return LoginResponse(ok=False, status=401, reason="invalid_credentials")
+
+        if result.outcome is Outcome.FORMAT_ERROR:
+            return LoginResponse(ok=False, status=500, reason="format_error")
 
         return LoginResponse(ok=False, status=500, reason="internal_error")

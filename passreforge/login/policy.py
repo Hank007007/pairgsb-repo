@@ -25,6 +25,8 @@ class Policy:
 
     def minimum_ok(self, params: dict[str, int]) -> bool:
         """Return whether ``params`` meet the configured floor."""
+        if "iterations" in params and "ln" not in params:
+            return int(params["iterations"]) >= self.minimum_iterations
         for name, floor in self.minimum_params.items():
             if name not in params:
                 return False

@@ -14,7 +14,7 @@ def needs_rehash(parsed: Parsed, policy: policy_mod.Policy, keyring: Keyring) ->
         return True
     if not policy.minimum_ok(parsed.params):
         return True
-    return parsed.params != policy.target_params
+    return parsed.key_id != keyring.current
 
 
 def upgrade(

@@ -1,12 +1,65 @@
 'use strict';
 
+const crypto = require('node:crypto');
+
+const STRUCTURE_FIELDS = [
+  'label',
+  'relType',
+  'direction',
+  'props',
+  'orderBy',
+  'order',
+  'limit',
+  'skip',
+];
+
+/**
+ * Serialize a value deterministically so equivalent structures produce the
+ * same key regardless of object property insertion order.
+ */
+function stableStringify(value) {
+  if (value === undefined) {
+    return 'null';
+  }
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(',')}]`;
+  }
+
+  const keys = Object.keys(value).sort();
+  return `{${keys
+    .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+    .join(',')}}`;
+}
+
+/**
+ * Keep only the request fields that can affect compiled output. Fields such
+ * as a body-supplied `tenant` are deliberately excluded.
+ */
+function queryStructure(spec) {
+  const structure = {};
+  for (const field of STRUCTURE_FIELDS) {
+    if (spec[field] !== undefined) {
+      structure[field] = spec[field];
+    }
+  }
+  return structure;
+}
+
+function hashText(text) {
+  return crypto.createHash('sha256').update(String(text)).digest('hex');
+}
+
 /**
  * Cache key for a compiled query.
  */
-function buildKey(spec) {
-  return JSON.stringify({
-    label: spec.label,
-    props: spec.props,
+function buildKey(spec, tenant, cypher) {
+  return stableStringify({
+    tenant,
+    structure: queryStructure(spec),
+    cypher: hashText(cypher || ''),
   });
 }
 
@@ -42,4 +95,7 @@ function createCache() {
 module.exports = {
   buildKey,
   createCache,
+  hashText,
+  queryStructure,
+  stableStringify,
 };

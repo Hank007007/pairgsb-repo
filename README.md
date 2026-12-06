@@ -19,6 +19,7 @@ server/
   session.js    session resolution
   driver.js     development driver
   cache.js      compiled-query cache
+  compile.js    shared validate/compile/scope/cache pipeline
   routes/
     query.js    POST /query
     batch.js    POST /batch

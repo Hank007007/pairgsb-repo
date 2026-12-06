@@ -55,8 +55,28 @@ function sendError(res, status, message) {
   sendJson(res, status, { error: { message } });
 }
 
+/**
+ * Send a failure without leaking internals.
+ *
+ * Validation errors may describe the offending field, but driver and backend
+ * errors are reduced to a generic message so compiled Cypher (or other
+ * execution details) never reaches the client.
+ */
+function sendFailure(res, err) {
+  if (err instanceof ValidationError) {
+    sendError(res, err.status || 400, err.message);
+    return;
+  }
+
+  const status = Number.isInteger(err && err.status) && err.status >= 400 && err.status <= 599
+    ? err.status
+    : 500;
+  sendError(res, status, 'query execution failed');
+}
+
 module.exports = {
   readJson,
   sendJson,
   sendError,
+  sendFailure,
 };

@@ -35,6 +35,19 @@ function assertIdentifier(value, field, options = {}) {
 }
 
 /**
+ * Validate an integer field and enforce an inclusive range.
+ */
+function assertIntegerInRange(value, field, min, max) {
+  if (!Number.isInteger(value)) {
+    throw new ValidationError(`${field} must be an integer`);
+  }
+  if (value < min || value > max) {
+    throw new ValidationError(`${field} must be between ${min} and ${max}`);
+  }
+  return value;
+}
+
+/**
  * Normalize an identifier for the query builder by trimming outer whitespace.
  */
 function looseIdentifier(value) {
@@ -70,9 +83,13 @@ function assertQueryShape(spec) {
   if (typeof spec.label !== 'string' || spec.label.trim() === '') {
     throw new ValidationError('label must be a non-empty string');
   }
+  assertIdentifier(spec.label, 'label');
 
   if (spec.relType !== undefined && typeof spec.relType !== 'string') {
     throw new ValidationError('relType must be a string');
+  }
+  if (spec.relType !== undefined) {
+    assertIdentifier(spec.relType, 'relType');
   }
 
   if (spec.direction !== undefined && spec.direction !== 'in' && spec.direction !== 'out') {
@@ -83,17 +100,33 @@ function assertQueryShape(spec) {
     if (spec.props === null || typeof spec.props !== 'object' || Array.isArray(spec.props)) {
       throw new ValidationError('props must be an object');
     }
+    for (const key of Object.keys(spec.props)) {
+      assertIdentifier(key, 'props property name', { allowPath: true });
+    }
   }
 
   if (spec.orderBy !== undefined && typeof spec.orderBy !== 'string') {
     throw new ValidationError('orderBy must be a string');
   }
+  if (spec.orderBy !== undefined) {
+    assertIdentifier(spec.orderBy, 'orderBy', { allowPath: true });
+  }
 
   if (spec.order !== undefined) {
-    const direction = String(spec.order).toLowerCase();
+    if (typeof spec.order !== 'string') {
+      throw new ValidationError('order must be "asc" or "desc"');
+    }
+    const direction = spec.order.toLowerCase();
     if (direction !== 'asc' && direction !== 'desc') {
       throw new ValidationError('order must be "asc" or "desc"');
     }
+  }
+
+  if (spec.limit !== undefined) {
+    assertIntegerInRange(spec.limit, 'limit', 1, 1000);
+  }
+  if (spec.skip !== undefined) {
+    assertIntegerInRange(spec.skip, 'skip', 0, 1000);
   }
 
   return spec;
@@ -103,6 +136,7 @@ module.exports = {
   IDENTIFIER_PATTERN,
   ValidationError,
   assertIdentifier,
+  assertIntegerInRange,
   looseIdentifier,
   quoteLiteral,
   assertQueryShape,

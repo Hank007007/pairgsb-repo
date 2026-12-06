@@ -24,7 +24,7 @@ func execFFmpeg(ctx context.Context, args []string) error {
 func processJob(ctx context.Context, job queue.Job, outRoot string, cache *render.Cache, run jobRunner) error {
 	req := job.Request
 
-	if err := profile.ValidatePreset(req.Preset); err != nil {
+	if err := profile.ValidateProfile(req); err != nil {
 		return err
 	}
 

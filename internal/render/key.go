@@ -3,6 +3,7 @@ package render
 import (
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"filterfork-mediacmd/internal/profile"
@@ -16,9 +17,9 @@ func OutputPath(outRoot, sourceKey, format string) (string, error) {
 	root := filepath.Clean(outRoot)
 	ext := filepath.Ext(sourceKey)
 	rel := strings.TrimSuffix(sourceKey, ext) + "." + format
-	out := filepath.Join(root, rel)
+	out := filepath.Clean(filepath.Join(root, rel))
 
-	if !strings.HasPrefix(out, root) {
+	if !pathWithin(root, out) {
 		return "", ErrOutputOutsideRoot
 	}
 	return out, nil
@@ -26,10 +27,37 @@ func OutputPath(outRoot, sourceKey, format string) (string, error) {
 
 // DedupeKey returns the cache key for a request.
 func DedupeKey(req profile.Request) string {
-	return strings.Join([]string{
+	fields := []string{
 		req.SourceKey,
 		req.Format,
-		req.Resolution,
+		BuildFilter(req),
 		req.Watermark,
-	}, "|")
+		strconv.Itoa(WatermarkVersion),
+		req.Bitrate,
+	}
+
+	var b strings.Builder
+	for _, field := range fields {
+		b.WriteString(strconv.Itoa(len(field)))
+		b.WriteByte(':')
+		b.WriteString(field)
+		b.WriteByte(';')
+	}
+	return b.String()
+}
+
+func pathWithin(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
 }

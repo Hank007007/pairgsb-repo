@@ -1,10 +1,6 @@
 package render
 
-import (
-	"fmt"
-
-	"filterfork-mediacmd/internal/profile"
-)
+import "filterfork-mediacmd/internal/profile"
 
 // BuildArgv returns the ffmpeg argument vector used by the asynchronous worker.
 // The returned slice does not include the program name.
@@ -24,11 +20,12 @@ func BuildArgv(req profile.Request, outPath string) []string {
 // BuildThumbnailArgv returns the command line used by the synchronous
 // thumbnail endpoint.
 func BuildThumbnailArgv(req profile.Request, outPath string) []string {
-	command := fmt.Sprintf(
-		"ffmpeg -y -i '%s' -vf '%s' -frames:v 1 '%s'",
-		req.SourceKey,
-		BuildFilter(req),
+	return []string{
+		"ffmpeg",
+		"-y",
+		"-i", req.SourceKey,
+		"-vf", BuildFilter(req),
+		"-frames:v", "1",
 		outPath,
-	)
-	return []string{"sh", "-c", command}
+	}
 }

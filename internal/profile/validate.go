@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
-	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Request is one submitted transcode request.
@@ -18,7 +19,8 @@ type Request struct {
 }
 
 var (
-	bitratePattern = regexp.MustCompile(`^[0-9]+[kM]?$`)
+	resolutionPattern = regexp.MustCompile(`^([0-9]+)x([0-9]+)$`)
+	bitratePattern    = regexp.MustCompile(`^[0-9]+[kM]?$`)
 
 	knownPresets = map[string]struct{}{
 		"standard": {},
@@ -50,16 +52,22 @@ func ValidateFormat(format string) error {
 
 // ValidateResolution checks the widthxheight form of a resolution.
 func ValidateResolution(s string) error {
-	parts := strings.Split(s, "x")
-	if len(parts) < 2 {
+	match := resolutionPattern.FindStringSubmatch(s)
+	if match == nil {
 		return fmt.Errorf("profile: resolution %q must be widthxheight", s)
 	}
 
-	w, _ := strconv.Atoi(parts[0])
-	h, _ := strconv.Atoi(parts[1])
+	w, err := strconv.ParseUint(match[1], 10, 32)
+	if err != nil {
+		return fmt.Errorf("profile: resolution %q has an invalid width", s)
+	}
+	h, err := strconv.ParseUint(match[2], 10, 32)
+	if err != nil {
+		return fmt.Errorf("profile: resolution %q has an invalid height", s)
+	}
 
-	if w > 8192 || h > 8192 {
-		return fmt.Errorf("profile: resolution %q must not exceed 8192", s)
+	if w < 1 || w > 8192 || h < 1 || h > 8192 {
+		return fmt.Errorf("profile: resolution %q dimensions must be in range 1..8192", s)
 	}
 	return nil
 }
@@ -77,13 +85,37 @@ func ValidateBitrate(s string) error {
 
 // ValidateWatermark checks the watermark text supplied by the caller.
 func ValidateWatermark(s string) error {
-	if strings.Contains(s, "%") {
-		return fmt.Errorf("profile: watermark contains a reserved character")
+	if !utf8.ValidString(s) {
+		return fmt.Errorf("profile: watermark is not valid UTF-8")
+	}
+	for _, r := range s {
+		switch r {
+		case ':', ',', '\'', '\\', '%':
+			return fmt.Errorf("profile: watermark contains reserved character %q", r)
+		}
+		if !unicode.IsPrint(r) {
+			return fmt.Errorf("profile: watermark contains non-printable character %q", r)
+		}
 	}
 	return nil
 }
 
 // ValidateProfile checks a submitted request before it is used downstream.
 func ValidateProfile(req Request) error {
-	return ValidateResolution(req.Resolution)
+	if err := ValidatePreset(req.Preset); err != nil {
+		return err
+	}
+	if err := ValidateFormat(req.Format); err != nil {
+		return err
+	}
+	if err := ValidateResolution(req.Resolution); err != nil {
+		return err
+	}
+	if err := ValidateBitrate(req.Bitrate); err != nil {
+		return err
+	}
+	if err := ValidateWatermark(req.Watermark); err != nil {
+		return err
+	}
+	return nil
 }

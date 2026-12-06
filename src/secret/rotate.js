@@ -1,3 +1,5 @@
+import { REDACTED } from '../audit/audit.js';
+
 export const DEFAULT_OVERLAP_MS = 10 * 60 * 1000;
 
 export function assertClientActive(client) {
@@ -17,7 +19,7 @@ export function assertClientActive(client) {
 export function expireRetiring(client, now, overlapMs = DEFAULT_OVERLAP_MS) {
   for (const version of client.versions) {
     if (version.status !== 'retiring') continue;
-    if (now - client.createdAt >= overlapMs) {
+    if (version.rotatedAt != null && now - version.rotatedAt >= overlapMs) {
       version.status = 'expired';
     }
   }
@@ -37,11 +39,7 @@ export function expireRetiring(client, now, overlapMs = DEFAULT_OVERLAP_MS) {
  */
 export function rotate({ store, clientId, now = store.now(), audit = null }) {
   const client = store.getClient(clientId);
-  if (!client) {
-    const error = new Error('unknown client');
-    error.code = 'unknown_client';
-    throw error;
-  }
+  assertClientActive(client);
 
   const retired = client.versions.filter((version) => version.status === 'active');
   for (const version of retired) {
@@ -50,15 +48,16 @@ export function rotate({ store, clientId, now = store.now(), audit = null }) {
   }
 
   const issued = store.issueSecret(clientId);
+  store.invalidateCache(clientId);
 
   if (audit) {
     audit.record('secret.rotate', {
       clientId,
-      newSecret: issued.secret,
+      newSecret: REDACTED,
       versions: client.versions.map((version) => ({
         id: version.id,
         status: version.status,
-        value: version.id === issued.version.id ? issued.secret : null,
+        value: REDACTED,
       })),
     });
   }

@@ -1,10 +1,11 @@
 import { parseSecret } from '../secret/parse.js';
 import { verifySecret } from '../secret/verify.js';
+import { DEFAULT_OVERLAP_MS } from '../secret/rotate.js';
 
 export const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000;
 
-function cacheKeyFor(clientId, parsed) {
-  return `${clientId}:${parsed.lookup}`;
+function cacheKeyFor(store, clientId, parsed) {
+  return `${clientId}:${store.digestOf(parsed.raw)}`;
 }
 
 /**
@@ -30,13 +31,15 @@ export function handleToken({
   now = store.now(),
   audit = null,
 }) {
+  if (cache) store.attachCache(cache);
+
   const parsed = parseSecret(secret);
   if (!parsed) {
     if (audit) audit.record('token.rejected', { clientId, reason: 'format' });
     return { status: 401, body: { error: 'invalid_client' } };
   }
 
-  const key = cacheKeyFor(clientId, parsed);
+  const key = cacheKeyFor(store, clientId, parsed);
   const cached = cache ? cache.get(key, now) : undefined;
   if (cached === true) {
     return { status: 200, body: { active: true } };
@@ -49,9 +52,19 @@ export function handleToken({
   const result = verifySecret({ store, secret, clientId, overlapMs, now });
 
   if (cache) {
+    let ttlMs = TOKEN_CACHE_TTL_MS;
+    if (
+      result.ok &&
+      result.version.status === 'retiring' &&
+      result.version.rotatedAt != null
+    ) {
+      const remaining =
+        result.version.rotatedAt + (overlapMs ?? DEFAULT_OVERLAP_MS) - now;
+      ttlMs = Math.min(ttlMs, remaining);
+    }
     cache.set(key, result.ok, {
       at: now,
-      ttlMs: TOKEN_CACHE_TTL_MS,
+      ttlMs,
       clientId,
     });
   }

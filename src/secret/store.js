@@ -6,9 +6,7 @@ const VERSION_ID_BYTES = 8;
 const SECRET_RANDOM_BYTES = 24;
 
 export function digestOf(pepper, secret) {
-  const parsed = parseSecret(secret);
-  const material = parsed ? parsed.lookup : secret;
-  return createHmac('sha256', pepper).update(material, 'utf8').digest('hex');
+  return createHmac('sha256', pepper).update(secret, 'utf8').digest('hex');
 }
 
 function newClientId() {
@@ -45,6 +43,16 @@ export function createStore({ pepper = randomBytes(32).toString('hex'), now = Da
 
   const api = {
     cache,
+
+    attachCache(incoming) {
+      api.cache = incoming;
+      return incoming;
+    },
+
+    invalidateCache(clientId) {
+      if (!api.cache) return 0;
+      return api.cache.invalidateClient(clientId);
+    },
 
     now() {
       return now();
@@ -134,8 +142,10 @@ export function createStore({ pepper = randomBytes(32).toString('hex'), now = Da
     revokeClient(clientId) {
       const client = clients.get(clientId);
       if (!client) return null;
+      if (client.status === 'revoked') return client;
       client.status = 'revoked';
       client.revokedAt = now();
+      api.invalidateCache(clientId);
       return client;
     },
   };

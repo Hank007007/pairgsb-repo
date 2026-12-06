@@ -47,10 +47,11 @@ func (r *Reconciler) Invalidate(id string) {
 
 // Reconcile returns the effective label set for s.
 //
-// The set is built from the identity-provider labels first, then the
-// operations-console grants. Grants that appear in the revocation list are
-// skipped. Tenant labels are applied in the order they are encountered so that
-// the most recent tenant wins.
+// The set is built per docs/reconcile.md section 2.2: asserted labels first,
+// minus every revoked label, then grants that are not themselves revoked.
+// Tenant labels never come from the source lists: the session's current
+// tenant is the single tenant label in the result (section 3.1), so switching
+// tenant replaces rather than accumulates.
 func (r *Reconciler) Reconcile(s *Session) []string {
 	if s == nil {
 		return nil
@@ -74,12 +75,20 @@ func (r *Reconciler) Reconcile(s *Session) []string {
 }
 
 func reconcileLabels(s *Session) []string {
+	revoked := make(map[string]bool, len(s.Revoked))
+	for _, l := range s.Revoked {
+		revoked[l] = true
+	}
+
 	var out []string
 	for _, l := range s.Asserted {
+		if strings.HasPrefix(l, "tenant:") || revoked[l] {
+			continue
+		}
 		out = appendUnique(out, l)
 	}
 	for _, l := range s.Granted {
-		if contains(s.Revoked, l) {
+		if strings.HasPrefix(l, "tenant:") || revoked[l] {
 			continue
 		}
 		out = appendUnique(out, l)

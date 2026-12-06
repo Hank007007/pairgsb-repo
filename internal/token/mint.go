@@ -35,8 +35,9 @@ func NewRegistry() *Registry {
 	return &Registry{tokens: make(map[string]*Token)}
 }
 
-// Mint issues a token for s. The label snapshot is taken from the session
-// record as it stands.
+// Mint issues a token for s. The label snapshot is the session's effective
+// label set at mint time (docs/reconcile.md section 5.1), never a raw source
+// list.
 func (r *Registry) Mint(s *session.Session, now time.Time) *Token {
 	if s == nil {
 		return nil
@@ -50,7 +51,7 @@ func (r *Registry) Mint(s *session.Session, now time.Time) *Token {
 		ID:        fmt.Sprintf("t-%05d", r.seq),
 		SessionID: s.ID,
 		UserID:    s.UserID,
-		Labels:    s.Labels(),
+		Labels:    session.Reconcile(s),
 		IssuedAt:  now,
 		ExpiresAt: now.Add(DefaultTTL),
 	}

@@ -47,9 +47,17 @@ func (m *Middleware) Handle(sessionID, action, resource string, now time.Time) R
 		return Result{Allowed: false, Reason: "session expired"}
 	}
 
-	_ = m.labels.Reconcile(s)
+	effective := m.labels.Reconcile(s)
 
-	if policy.Eval(m.policies, s, action, resource) != policy.Allow {
+	req := policy.Request{
+		Principal: policy.Principal{
+			Roles:  effective,
+			Tenant: session.Tenant(effective),
+		},
+		Action:   action,
+		Resource: resource,
+	}
+	if m.policies.Eval(req) != policy.Allow {
 		return Result{Allowed: false, Reason: "denied by policy", Version: s.Version}
 	}
 
@@ -60,9 +68,9 @@ func (m *Middleware) Handle(sessionID, action, resource string, now time.Time) R
 	return Result{
 		Allowed: true,
 		Reason:  "allowed",
-		Labels:  s.Labels(),
+		Labels:  effective,
 		Version: s.Version,
-		Tenant:  s.Tenant,
+		Tenant:  session.Tenant(effective),
 	}
 }
 

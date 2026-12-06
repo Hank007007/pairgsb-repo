@@ -145,6 +145,7 @@ func (st *Store) Grant(id string, labels ...string) error {
 		s.Granted = appendUnique(s.Granted, l)
 	}
 	s.Version++
+	st.invalidateTokens(s.ID)
 	return nil
 }
 
@@ -161,6 +162,7 @@ func (st *Store) Revoke(id string, labels ...string) error {
 		s.Revoked = appendUnique(s.Revoked, l)
 	}
 	s.Version++
+	st.invalidateTokens(s.ID)
 	return nil
 }
 
@@ -175,6 +177,7 @@ func (st *Store) SetTenant(id, tenant string) error {
 	}
 	s.Tenant = tenant
 	s.Version++
+	st.invalidateTokens(s.ID)
 	return nil
 }
 
@@ -211,7 +214,18 @@ func (st *Store) UpdateRole(id, role string) error {
 
 	s.Granted = granted
 	s.Revoked = revoked
+	s.Version++
+	st.invalidateTokens(s.ID)
 	return nil
+}
+
+// invalidateTokens drops every downstream token issued for id. Label and
+// tenant mutations change the effective set, and docs/reconcile.md section 5.3
+// requires tokens minted from an earlier set to stop working immediately.
+func (st *Store) invalidateTokens(id string) {
+	if st.tokens != nil {
+		st.tokens.RevokeForSession(id)
+	}
 }
 
 func roleLabels(lists ...[]string) []string {

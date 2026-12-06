@@ -8,33 +8,47 @@ from __future__ import annotations
 
 import os
 
-from . import chain, phases
+from . import phases
 from .codes import PHASES, ConfigError
 from .loader import Loader
 from .modules import Context
 
-_CACHE = {}
-
 
 class Service:
-    """A service stack, cached by name."""
+    """A service stack, reloaded whenever an underlying file changes."""
 
     def __init__(self, name, stack_dir="stacks"):
         self.name = name
         self.stack_dir = stack_dir
         self.loader = Loader(stack_dir)
         self._entries = None
-        self._mtime = None
+        self._file_mtimes = {}
 
     def _load(self):
-        key = self.name
-        if key in _CACHE:
-            return _CACHE[key]
-        path = self.loader.resolve(key, self.stack_dir)
-        stack = self.loader.load(key, os.path.dirname(path))
+        if self._entries is not None and not self._stale():
+            return self._entries
+        self.loader.loaded_files = []
+        path = self.loader.resolve(self.name, self.stack_dir)
+        stack = self.loader.load(self.name, os.path.dirname(path))
         entries = self.loader.flatten(stack)
-        _CACHE[key] = entries
+        self._file_mtimes = {}
+        for loaded in self.loader.loaded_files:
+            try:
+                self._file_mtimes[loaded] = os.path.getmtime(loaded)
+            except OSError:
+                self._file_mtimes[loaded] = None
+        self._entries = entries
         return entries
+
+    def _stale(self):
+        for path, mtime in self._file_mtimes.items():
+            try:
+                current = os.path.getmtime(path)
+            except OSError:
+                current = None
+            if current != mtime:
+                return True
+        return False
 
     def entries(self):
         return self._load()
@@ -45,7 +59,7 @@ class Service:
             raise ConfigError("unknown phase %r" % (phase,))
         entries = self._load()
         ctx = Context(user=user, password=password)
-        return chain.run(entries, ctx, loader=self.loader)
+        return phases.run_phase(entries, ctx, phase, loader=self.loader)
 
 
 def authenticate(service, user, password=None, phase="auth", stack_dir="stacks"):

@@ -4,12 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .codes import KEYWORD_CONTROLS, PHASES, ConfigError
-
-ACTION_WORDS = ("ok", "done", "bad", "ignore", "reset")
-
-# Action names carried into the mapping produced by :func:`parse_control`.
-BRACKET_ACTIONS = ("success", "default")
+from .codes import ACTION_CODE, ACTION_WORDS, KEYWORD_CONTROLS, PHASES, ConfigError
 
 
 @dataclass
@@ -36,9 +31,10 @@ class Entry:
 def logical_lines(text):
     """Yield ``(line_no, line)`` pairs, joining backslash continuations.
 
-    A physical line continues on the next one when it ends with a backslash
-    written directly after a non-space character. An indented continuation
-    line is not joined.
+    A physical line continues on the next one when its last non-whitespace
+    character is a backslash. The backslash and any whitespace after it are
+    removed, leading whitespace on the continuation line is discarded, and
+    the pieces are joined with a single space.
     """
     physical = text.splitlines()
     index = 0
@@ -46,15 +42,13 @@ def logical_lines(text):
         line_no = index + 1
         current = physical[index]
         index += 1
-        while current.endswith("\\") and not current.endswith(" \\"):
-            current = current[:-1]
+        while current.rstrip().endswith("\\"):
+            current = current.rstrip()[:-1]
             if index >= len(physical):
                 break
             following = physical[index]
             index += 1
-            if following[:1].isspace():
-                continue
-            current = current + following
+            current = current + " " + following.lstrip()
         yield line_no, current
 
 
@@ -74,28 +68,41 @@ def _gather_control(parts, start):
 def parse_control(token, line_no=0):
     """Parse a control field into a keyword or an action mapping.
 
-    The bracket list may name any module result; only ``success`` and
-    ``default`` are kept in the mapping.
+    The bracket list may name any module result plus ``default``. Unknown
+    action words and malformed values are configuration errors, as is a
+    bracket list with neither a ``success`` nor a ``default`` action.
     """
     if token in KEYWORD_CONTROLS:
         return token
 
     if not token.startswith("["):
         raise ConfigError("line %d: unknown control %r" % (line_no, token))
+    if not token.endswith("]"):
+        raise ConfigError("line %d: unterminated control %r" % (line_no, token))
 
-    body = token[1:-1] if token.endswith("]") else token[1:]
+    body = token[1:-1]
 
     actions = {}
     for piece in body.split():
         if "=" not in piece:
-            continue
+            raise ConfigError("line %d: malformed action %r" % (line_no, piece))
         name, value = piece.split("=", 1)
-        if name not in BRACKET_ACTIONS:
-            continue
+        if name != "default" and name not in ACTION_CODE:
+            raise ConfigError("line %d: unknown action %r" % (line_no, name))
         if value in ACTION_WORDS:
             actions[name] = value
         elif value.isdigit():
+            if name == "ignore":
+                raise ConfigError(
+                    "line %d: action 'ignore' takes no jump count" % line_no
+                )
             actions[name] = int(value)
+        else:
+            raise ConfigError("line %d: malformed value %r" % (line_no, value))
+    if "success" not in actions and "default" not in actions:
+        raise ConfigError(
+            "line %d: bracket control needs a success or default action" % line_no
+        )
     return actions
 
 
